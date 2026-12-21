@@ -1,5 +1,8 @@
 # M2: 3D 预览中的选择与编辑
 
+> 后续 M3 已用「选择/放置」模式取代 Add 按钮，并加入右键拖拽平移、直接放置/删除和常驻
+> 放置方块选择；本文件保留 M2 当时的记录，当前交互见 [M3-editor-interaction.md](M3-editor-interaction.md)。
+
 基于 [M1 的预览实现](M1-render-preview.md)。
 
 ## 本轮完成内容

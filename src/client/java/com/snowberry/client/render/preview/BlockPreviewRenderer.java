@@ -36,6 +36,8 @@ public final class BlockPreviewRenderer extends PictureInPictureRenderer<BlockPr
 	private static final int SELECTED_COLOR = 0xFF55FFFF;
 	private static final int GROUND_GRID_COLOR = 0xFF53606E;
 	private static final int GROUND_GRID_BORDER_COLOR = 0xFF8292A3;
+	private static final int PLACE_FACE_COLOR = 0x7F55FF99;
+	private static final int BLOCKED_FACE_COLOR = 0x7FFF5555;
 	private static final BlockDisplayContext DISPLAY_CONTEXT = BlockDisplayContext.create();
 	/**
 	 * Model parts and tint layers depend only on the block state. The cached
@@ -85,7 +87,10 @@ public final class BlockPreviewRenderer extends PictureInPictureRenderer<BlockPr
 				.mul(new Matrix4f().scaling(1.0F, 1.0F, -1.0F))
 				.mul(new Matrix4f().rotationX(pitchRadians))
 				.mul(new Matrix4f().rotationY(yawRadians))
-				.mul(new Matrix4f().translation(-state.centerX(), -state.centerY(), -state.centerZ()));
+				.mul(new Matrix4f().translation(
+						-state.centerX() - state.panX(),
+						-state.centerY() - state.panY(),
+						-state.centerZ() - state.panZ()));
 		poseStack.mulPose(viewTransform);
 
 		PreviewGroundGrid groundGrid = state.groundGrid();
@@ -140,6 +145,78 @@ public final class BlockPreviewRenderer extends PictureInPictureRenderer<BlockPr
 					SELECTED_COLOR, 2.0F, false);
 			poseStack.popPose();
 		}
+
+		PreviewFaceOverlay faceOverlay = state.faceOverlay();
+		if (faceOverlay != null) {
+			submitFaceOverlay(poseStack, submitNodeCollector, faceOverlay);
+		}
+	}
+
+	private static void submitFaceOverlay(
+			final PoseStack poseStack,
+			final SubmitNodeCollector submitNodeCollector,
+			final PreviewFaceOverlay overlay) {
+		float x0 = overlay.x();
+		float x1 = overlay.x() + 1.0F;
+		float y0 = overlay.y();
+		float y1 = overlay.y() + 1.0F;
+		float z0 = overlay.z();
+		float z1 = overlay.z() + 1.0F;
+		float offset = 0.004F;
+		if (overlay.normalX() > 0) {
+			x0 = x1 + offset;
+			x1 = x0;
+		} else if (overlay.normalX() < 0) {
+			x0 -= offset;
+			x1 = x0;
+		} else if (overlay.normalY() > 0) {
+			y0 = y1 + offset;
+			y1 = y0;
+		} else if (overlay.normalY() < 0) {
+			y0 -= offset;
+			y1 = y0;
+		} else if (overlay.normalZ() > 0) {
+			z0 = z1 + offset;
+			z1 = z0;
+		} else if (overlay.normalZ() < 0) {
+			z0 -= offset;
+			z1 = z0;
+		}
+		final float fx0 = x0;
+		final float fx1 = x1;
+		final float fy0 = y0;
+		final float fy1 = y1;
+		final float fz0 = z0;
+		final float fz1 = z1;
+		submitNodeCollector.submitCustomGeometry(poseStack, RenderTypes.debugQuads(), (pose, buffer) -> {
+			int color = overlay.placeable() ? PLACE_FACE_COLOR : BLOCKED_FACE_COLOR;
+			if (overlay.normalX() != 0) {
+				quadVertex(buffer, pose, fx0, fy0, fz0, color);
+				quadVertex(buffer, pose, fx0, fy0, fz1, color);
+				quadVertex(buffer, pose, fx0, fy1, fz1, color);
+				quadVertex(buffer, pose, fx0, fy1, fz0, color);
+			} else if (overlay.normalY() != 0) {
+				quadVertex(buffer, pose, fx0, fy0, fz0, color);
+				quadVertex(buffer, pose, fx1, fy0, fz0, color);
+				quadVertex(buffer, pose, fx1, fy0, fz1, color);
+				quadVertex(buffer, pose, fx0, fy0, fz1, color);
+			} else {
+				quadVertex(buffer, pose, fx0, fy0, fz0, color);
+				quadVertex(buffer, pose, fx1, fy0, fz0, color);
+				quadVertex(buffer, pose, fx1, fy1, fz0, color);
+				quadVertex(buffer, pose, fx0, fy1, fz0, color);
+			}
+		});
+	}
+
+	private static void quadVertex(
+			final VertexConsumer buffer,
+			final PoseStack.Pose pose,
+			final float x,
+			final float y,
+			final float z,
+			final int color) {
+		buffer.addVertex(pose, x, y, z).setColor(color);
 	}
 
 	private static float cameraDistance(final BlockPreviewRenderState state, final float aspect) {
@@ -154,8 +231,11 @@ public final class BlockPreviewRenderer extends PictureInPictureRenderer<BlockPr
 		float pixelScale = guiScale * state.scale();
 		float radiusPixels = pixelScale * radius;
 		float distancePixels = pixelScale * cameraDistance;
+		float panDistance = (float) Math.sqrt(
+				state.panX() * state.panX() + state.panY() * state.panY() + state.panZ() * state.panZ());
 		float near = Math.max(0.01F, (distancePixels - radiusPixels) * 0.5F);
-		float far = Math.max(near + 1.0F, distancePixels + radiusPixels * 2.0F + 100.0F);
+		float far = Math.max(near + 1.0F,
+				distancePixels + (panDistance + radius * 2.0F) * pixelScale + 100.0F);
 
 		this.perspectiveProjection.setupPerspective(near, far, PreviewCamera.FOV_DEGREES, width, height);
 		RenderSystem.setProjectionMatrix(this.perspectiveProjectionBuffer.getBuffer(this.perspectiveProjection),

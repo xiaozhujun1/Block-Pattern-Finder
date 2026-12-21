@@ -10,10 +10,12 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.IntFunction;
 
+import com.snowberry.client.SnowberryClient;
 import com.snowberry.client.config.SnowberryConfig;
 import com.snowberry.client.render.preview.BlockPreviewRenderState;
 import com.snowberry.client.render.preview.PreviewBlock;
 import com.snowberry.client.render.preview.PreviewCamera;
+import com.snowberry.client.render.preview.PreviewFaceOverlay;
 import com.snowberry.client.render.preview.PreviewGroundGrid;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -26,6 +28,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -59,18 +62,35 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 	private float centerX;
 	private float centerY;
 	private float centerZ;
+	private float viewCenterX;
+	private float viewCenterY;
+	private float viewCenterZ;
+	private int viewSizeX = 1;
+	private int viewSizeY = 1;
+	private int viewSizeZ = 1;
 
 	private float yaw = DEFAULT_YAW;
 	private float pitch = DEFAULT_PITCH;
 	private float zoom = 1.0F;
+	private float panX;
+	private float panY;
+	private float panZ;
 	private boolean rotating;
 	private boolean dragged;
 	private double pressX;
 	private double pressY;
+	private boolean panning;
+	private boolean panDragged;
+	private double panPressX;
+	private double panPressY;
+	private double mouseX = -1.0;
+	private double mouseY = -1.0;
+	private @Nullable PreviewFaceOverlay hoveredFace;
 	private @Nullable Integer selectedY;
 	private int selectedEntryIndex = -1;
-	private boolean addMode;
-	private @Nullable BlockPos pendingAddPos;
+	private MouseMode mouseMode = MouseMode.SELECT;
+	private String currentPlacementBlockId;
+	private @Nullable PickerAction pendingPickerAction;
 	private final Deque<HistoryState> undoStack = new ArrayDeque<>();
 	private final Deque<HistoryState> redoStack = new ArrayDeque<>();
 
@@ -88,12 +108,23 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 	private int sidebarWidth;
 
 	private @Nullable Button layerButton;
-	private @Nullable Button addButton;
+	private @Nullable Button modeButton;
+	private @Nullable Button blockButton;
 	private @Nullable Button replaceButton;
 	private @Nullable Button removeButton;
 	private @Nullable Button anchorButton;
 	private @Nullable Button undoButton;
 	private @Nullable Button redoButton;
+
+	private enum MouseMode {
+		SELECT,
+		PLACE
+	}
+
+	private enum PickerAction {
+		CHOOSE_BLOCK,
+		REPLACE
+	}
 
 	private record HistoryState(
 			List<SnowberryConfig.Entry> entries,
@@ -120,7 +151,9 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 			this.working.entries = new ArrayList<>();
 		}
 		this.returnScreen = returnScreen;
+		this.currentPlacementBlockId = defaultPlacementBlockId();
 		this.rebuildScene();
+		this.captureViewReference();
 	}
 
 	private void rebuildScene() {
@@ -270,7 +303,10 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		viewportY1 = panelY1 - margin;
 
 		int buttonY = panelY0 + 4;
-		addButton = addSidebarButton(addButtonLabel(), buttonY, button -> toggleAddMode());
+		modeButton = addSidebarButton(modeButtonLabel(), buttonY, button -> toggleMouseMode());
+		buttonY += 21;
+		blockButton = addSidebarButton(blockButtonLabel(), buttonY, button -> openBlockPicker(),
+				Component.literal(currentPlacementBlockId));
 		buttonY += 21;
 		replaceButton = addSidebarButton(Component.translatable("snowberry.button.replace"),
 				buttonY, button -> openReplacePicker());
@@ -308,13 +344,26 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 	}
 
 	private Button addSidebarButton(final Component label, final int y, final Button.OnPress press) {
-		Button button = Button.builder(label, press).bounds(sidebarX, y, sidebarWidth, 18).build();
+		return addSidebarButton(label, y, press, null);
+	}
+
+	private Button addSidebarButton(
+			final Component label,
+			final int y,
+			final Button.OnPress press,
+			final @Nullable Component tooltip) {
+		Button.Builder builder = Button.builder(label, press).bounds(sidebarX, y, sidebarWidth, 18);
+		if (tooltip != null) {
+			builder.tooltip(tooltip);
+		}
+		Button button = builder.build();
 		addRenderableWidget(button);
 		return button;
 	}
 
-	private Component addButtonLabel() {
-		return Component.translatable(addMode ? "snowberry.button.add_block_active" : "snowberry.button.add_block");
+	private Component modeButtonLabel() {
+		return Component.translatable(mouseMode == MouseMode.PLACE
+				? "snowberry.button.mode_place" : "snowberry.button.mode_select");
 	}
 
 	private void refreshEditButtons() {
@@ -328,8 +377,11 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		if (anchorButton != null) {
 			anchorButton.active = selected && working.anchorEntry != selectedEntryIndex;
 		}
-		if (addButton != null) {
-			addButton.setMessage(addButtonLabel());
+		if (modeButton != null) {
+			modeButton.setMessage(modeButtonLabel());
+		}
+		if (blockButton != null) {
+			blockButton.setMessage(blockButtonLabel());
 		}
 		if (undoButton != null) {
 			undoButton.active = !undoStack.isEmpty();
@@ -357,6 +409,7 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 
 		super.extractRenderState(graphics);
 
+		hoveredFace = computeHoveredFace();
 		PreviewGroundGrid groundGrid = currentGroundGrid();
 		if (blocks.isEmpty() && groundGrid == null) {
 			graphics.centeredText(font, Component.translatable("snowberry.preview.empty"),
@@ -364,15 +417,16 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		} else {
 			BlockPos visibleAnchor = anchorVisible() ? anchor : null;
 			graphics.guiRenderState.addPicturesInPictureState(new BlockPreviewRenderState(
-					visibleBlocks(), sizeX, sizeY, sizeZ, visibleAnchor, selectedBlockPosForRender(),
-					groundGrid, yaw, pitch, zoom, centerX, centerY, centerZ,
+					visibleBlocks(), viewSizeX, viewSizeY, viewSizeZ, visibleAnchor, selectedBlockPosForRender(),
+					groundGrid, hoveredFace, yaw, pitch, zoom,
+					viewCenterX, viewCenterY, viewCenterZ, panX, panY, panZ,
 					viewportX0, viewportY0, viewportX1, viewportY1, null));
 		}
 	}
 
 	private Component hintText() {
-		if (addMode) {
-			return Component.translatable("snowberry.preview.hint_add");
+		if (mouseMode == MouseMode.PLACE) {
+			return Component.translatable("snowberry.preview.hint_place");
 		}
 		if (hasSelection()) {
 			SnowberryConfig.Entry entry = working.entries.get(selectedEntryIndex);
@@ -391,22 +445,44 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		super.removed();
 		rotating = false;
 		dragged = false;
+		panning = false;
+		panDragged = false;
+	}
+
+	@Override
+	public void mouseMoved(final double x, final double y) {
+		mouseX = x;
+		mouseY = y;
+		super.mouseMoved(x, y);
 	}
 
 	@Override
 	public boolean mouseClicked(final MouseButtonEvent event, final boolean doubleClick) {
-		if (event.isLeftMouse() && isInsideViewport(event.x(), event.y())) {
-			rotating = true;
-			dragged = false;
-			pressX = event.x();
-			pressY = event.y();
-			return true;
+		mouseX = event.x();
+		mouseY = event.y();
+		if (isInsideViewport(event.x(), event.y())) {
+			if (event.isLeftMouse()) {
+				rotating = true;
+				dragged = false;
+				pressX = event.x();
+				pressY = event.y();
+				return true;
+			}
+			if (event.isRightMouse()) {
+				panning = true;
+				panDragged = false;
+				panPressX = event.x();
+				panPressY = event.y();
+				return true;
+			}
 		}
 		return super.mouseClicked(event, doubleClick);
 	}
 
 	@Override
 	public boolean mouseDragged(final MouseButtonEvent event, final double dx, final double dy) {
+		mouseX = event.x();
+		mouseY = event.y();
 		if (rotating && event.isLeftMouse()) {
 			if (!dragged && (Math.abs(event.x() - pressX) > CLICK_DRAG_THRESHOLD
 					|| Math.abs(event.y() - pressY) > CLICK_DRAG_THRESHOLD)) {
@@ -418,17 +494,38 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 			}
 			return true;
 		}
+		if (panning && event.isRightMouse()) {
+			if (!panDragged && (Math.abs(event.x() - panPressX) > CLICK_DRAG_THRESHOLD
+					|| Math.abs(event.y() - panPressY) > CLICK_DRAG_THRESHOLD)) {
+				panDragged = true;
+			}
+			if (panDragged) {
+				panView(dx, dy);
+			}
+			return true;
+		}
 		return super.mouseDragged(event, dx, dy);
 	}
 
 	@Override
 	public boolean mouseReleased(final MouseButtonEvent event) {
+		mouseX = event.x();
+		mouseY = event.y();
 		if (rotating && event.isLeftMouse()) {
 			boolean click = !dragged;
 			rotating = false;
 			dragged = false;
 			if (click && isInsideViewport(event.x(), event.y())) {
-				handleViewportClick(event.x(), event.y());
+				handleViewportLeftClick(event.x(), event.y());
+			}
+			return true;
+		}
+		if (panning && event.isRightMouse()) {
+			boolean click = !panDragged;
+			panning = false;
+			panDragged = false;
+			if (click && isInsideViewport(event.x(), event.y())) {
+				handleViewportRightClick(event.x(), event.y());
 			}
 			return true;
 		}
@@ -437,6 +534,8 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 
 	@Override
 	public boolean mouseScrolled(final double x, final double y, final double scrollX, final double scrollY) {
+		mouseX = x;
+		mouseY = y;
 		if (isInsideViewport(x, y)) {
 			zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom * (float) Math.pow(1.1, scrollY)));
 			return true;
@@ -475,7 +574,7 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 	}
 
 	private @Nullable PreviewGroundGrid currentGroundGrid() {
-		if (!addMode) {
+		if (mouseMode != MouseMode.PLACE) {
 			return null;
 		}
 		int groundY = selectedY != null ? selectedY : (blocks.isEmpty() ? 0 : minBlockY);
@@ -488,13 +587,40 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 				centerCellZ - half, centerCellZ + half);
 	}
 
-	private void handleViewportClick(final double mouseX, final double mouseY) {
-		PreviewCamera.Ray ray = rayAt(mouseX, mouseY);
+	private @Nullable PreviewFaceOverlay computeHoveredFace() {
+		if (mouseMode != MouseMode.PLACE || !isInsideViewport(mouseX, mouseY)) {
+			return null;
+		}
+		PickResult hit = pickBlock(rayAt(mouseX, mouseY));
+		if (hit == null) {
+			return null;
+		}
+		boolean placeable = !entryIndexByPos.containsKey(hit.targetPos().asLong());
+		return new PreviewFaceOverlay(
+				hit.block.x(), hit.block.y(), hit.block.z(),
+				hit.normalX(), hit.normalY(), hit.normalZ(), placeable);
+	}
+
+	private void panView(final double dx, final double dy) {
+		float viewportHeight = Math.max(1.0F, viewportY1 - viewportY0);
+		float aspect = Math.max(1.0F, viewportX1 - viewportX0) / viewportHeight;
+		float worldPerPixel = PreviewCamera.worldUnitsPerPixel(
+				viewSizeX, viewSizeY, viewSizeZ, aspect, zoom, viewportHeight);
+		PreviewCamera.Basis basis = PreviewCamera.cameraBasis(yaw, pitch);
+		panX += (float) ((-dx * basis.right().x() + dy * basis.up().x()) * worldPerPixel);
+		panY += (float) ((-dx * basis.right().y() + dy * basis.up().y()) * worldPerPixel);
+		panZ += (float) ((-dx * basis.right().z() + dy * basis.up().z()) * worldPerPixel);
+	}
+
+	private void handleViewportLeftClick(final double clickX, final double clickY) {
+		PreviewCamera.Ray ray = rayAt(clickX, clickY);
 		PickResult hit = pickBlock(ray);
-		if (addMode) {
-			BlockPos target = hit != null ? hit.targetPos() : pickGround(ray);
-			if (target != null && !entryIndexByPos.containsKey(target.asLong())) {
-				beginAddAt(target);
+		if (mouseMode == MouseMode.PLACE) {
+			if (hit != null) {
+				Integer entryIndex = entryIndexByPos.get(hit.blockPos().asLong());
+				if (entryIndex != null) {
+					removeEntry(entryIndex);
+				}
 			}
 			return;
 		}
@@ -512,9 +638,42 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		}
 	}
 
+	private void handleViewportRightClick(final double clickX, final double clickY) {
+		if (mouseMode != MouseMode.PLACE) {
+			return;
+		}
+		PreviewCamera.Ray ray = rayAt(clickX, clickY);
+		PickResult hit = pickBlock(ray);
+		BlockPos target = hit != null ? hit.targetPos() : pickGround(ray);
+		if (target != null && !entryIndexByPos.containsKey(target.asLong())) {
+			placeBlockAt(target);
+		}
+	}
+
+	private void placeBlockAt(final BlockPos target) {
+		Identifier blockId = Identifier.tryParse(currentPlacementBlockId);
+		if (blockId == null || !isPlaceableBlock(blockId)) {
+			return;
+		}
+		pushUndo();
+		SnowberryConfig.Entry entry = new SnowberryConfig.Entry();
+		entry.x = target.getX();
+		entry.y = target.getY();
+		entry.z = target.getZ();
+		entry.block = blockId.toString();
+		working.entries.add(entry);
+		selectedEntryIndex = working.entries.size() - 1;
+		if (selectedY != null && selectedY != target.getY()) {
+			selectedY = null;
+		}
+		rebuildScene();
+		this.rebuildWidgets();
+	}
+
 	private PreviewCamera.Ray rayAt(final double mouseX, final double mouseY) {
 		return PreviewCamera.rayFromViewport(
-				centerX, centerY, centerZ, sizeX, sizeY, sizeZ, yaw, pitch, zoom,
+				viewCenterX + panX, viewCenterY + panY, viewCenterZ + panZ,
+				viewSizeX, viewSizeY, viewSizeZ, yaw, pitch, zoom,
 				viewportX0, viewportY0, viewportX1, viewportY1, mouseX, mouseY);
 	}
 
@@ -557,13 +716,6 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		return entryIndexByPos.containsKey(target.asLong()) ? null : target;
 	}
 
-	private void beginAddAt(final BlockPos target) {
-		pendingAddPos = target;
-		addMode = false;
-		refreshEditButtons();
-		openPicker();
-	}
-
 	private static @Nullable PickResult intersect(final Vec3 origin, final Vec3 direction, final PreviewBlock block) {
 		double[] x = slab(origin.x, direction.x, block.x(), block.x() + 1.0);
 		double[] y = slab(origin.y, direction.y, block.y(), block.y() + 1.0);
@@ -601,70 +753,81 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		return t1 <= t2 ? new double[] { t1, t2 } : new double[] { t2, t1 };
 	}
 
+	private void openBlockPicker() {
+		pendingPickerAction = PickerAction.CHOOSE_BLOCK;
+		openPicker();
+	}
+
 	private void openReplacePicker() {
 		if (!hasSelection()) {
 			return;
 		}
-		pendingAddPos = null;
-		addMode = false;
-		refreshEditButtons();
+		pendingPickerAction = PickerAction.REPLACE;
 		openPicker();
 	}
 
 	private void openPicker() {
 		rotating = false;
 		dragged = false;
+		panning = false;
+		panDragged = false;
 		refreshEditButtons();
 		this.minecraft.gui.setScreen(new BlockPickerScreen(this));
 	}
 
-	private void toggleAddMode() {
-		addMode = !addMode;
-		if (!addMode) {
-			pendingAddPos = null;
-		}
+	private void toggleMouseMode() {
+		mouseMode = mouseMode == MouseMode.SELECT ? MouseMode.PLACE : MouseMode.SELECT;
 		refreshEditButtons();
 	}
 
 	@Override
 	public Screen returnToPreview() {
-		pendingAddPos = null;
-		addMode = false;
+		pendingPickerAction = null;
 		return this;
 	}
 
 	@Override
+	public @Nullable Identifier currentBlock() {
+		if (pendingPickerAction == PickerAction.REPLACE && hasSelection()) {
+			SnowberryConfig.Entry entry = working.entries.get(selectedEntryIndex);
+			return entry == null || entry.block == null ? null : Identifier.tryParse(entry.block);
+		}
+		if (pendingPickerAction == PickerAction.CHOOSE_BLOCK) {
+			return Identifier.tryParse(currentPlacementBlockId);
+		}
+		return null;
+	}
+
+	@Override
 	public void onBlockChosen(final Identifier blockId) {
+		PickerAction action = pendingPickerAction;
+		pendingPickerAction = null;
 		String id = blockId.toString();
-		if (pendingAddPos != null) {
-			pushUndo();
-			SnowberryConfig.Entry entry = new SnowberryConfig.Entry();
-			entry.x = pendingAddPos.getX();
-			entry.y = pendingAddPos.getY();
-			entry.z = pendingAddPos.getZ();
-			entry.block = id;
-			working.entries.add(entry);
-			selectedEntryIndex = working.entries.size() - 1;
-			selectedY = null;
-			pendingAddPos = null;
-			addMode = false;
-			rebuildScene();
+		if (action == PickerAction.CHOOSE_BLOCK) {
+			if (isPlaceableBlock(blockId)) {
+				currentPlacementBlockId = id;
+			}
 			return;
 		}
-		if (hasSelection()) {
+		if (action == PickerAction.REPLACE && hasSelection()) {
 			pushUndo();
 			working.entries.get(selectedEntryIndex).block = id;
-			addMode = false;
 			rebuildScene();
 		}
 	}
 
 	private void removeSelected() {
-		if (!hasSelection()) {
+		if (hasSelection()) {
+			removeEntry(selectedEntryIndex);
+		}
+	}
+
+	private void removeEntry(final int removed) {
+		if (removed < 0 || removed >= working.entries.size()) {
 			return;
 		}
 		pushUndo();
-		int removed = selectedEntryIndex;
+		int oldSelection = selectedEntryIndex;
 		working.entries.remove(removed);
 		if (working.anchorEntry > removed) {
 			working.anchorEntry--;
@@ -674,9 +837,11 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		if (working.anchorEntry < 0) {
 			working.anchorEntry = 0;
 		}
-		selectedEntryIndex = -1;
-		pendingAddPos = null;
-		addMode = false;
+		if (oldSelection == removed) {
+			selectedEntryIndex = -1;
+		} else if (oldSelection > removed) {
+			selectedEntryIndex = oldSelection - 1;
+		}
 		rebuildScene();
 		this.rebuildWidgets();
 	}
@@ -730,8 +895,6 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		working.entries = new ArrayList<>(copyEntries(state.entries()));
 		working.anchorEntry = state.anchorEntry();
 		selectedEntryIndex = state.selectedEntryIndex();
-		pendingAddPos = null;
-		addMode = false;
 		rebuildScene();
 		this.rebuildWidgets();
 	}
@@ -784,10 +947,76 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 				: Component.translatable("snowberry.preview.layer_y", selectedY);
 	}
 
+	private String defaultPlacementBlockId() {
+		if (working.entries != null) {
+			for (SnowberryConfig.Entry entry : working.entries) {
+				if (entry == null) {
+					continue;
+				}
+				Identifier id = Identifier.tryParse(entry.block == null ? "" : entry.block);
+				if (id != null && isPlaceableBlock(id)) {
+					return id.toString();
+				}
+			}
+		}
+		if (SnowberryClient.config != null && SnowberryClient.config.recentBlocks != null) {
+			for (String recent : SnowberryClient.config.recentBlocks) {
+				Identifier id = Identifier.tryParse(recent);
+				if (id != null && isPlaceableBlock(id)) {
+					return id.toString();
+				}
+			}
+		}
+		return "minecraft:stone";
+	}
+
+	private static boolean isPlaceableBlock(final Identifier id) {
+		Block block = BuiltInRegistries.BLOCK.getValue(id);
+		return block != null && !block.defaultBlockState().isAir();
+	}
+
+	private String currentPlacementBlockName() {
+		Identifier id = Identifier.tryParse(currentPlacementBlockId);
+		if (id != null) {
+			Block block = BuiltInRegistries.BLOCK.getValue(id);
+			if (block != null) {
+				return block.getName().getString();
+			}
+		}
+		return currentPlacementBlockId;
+	}
+
+	private Component blockButtonLabel() {
+		String name = currentPlacementBlockName();
+		int maxWidth = Math.max(0, sidebarWidth - 12);
+		Component label = Component.translatable("snowberry.button.choose_block", name);
+		if (font != null && font.width(label) > maxWidth) {
+			while (name.length() > 1
+					&& font.width(Component.translatable("snowberry.button.choose_block", name + "…")) > maxWidth) {
+				name = name.substring(0, name.length() - 1);
+			}
+			label = Component.translatable("snowberry.button.choose_block", name + "…");
+		}
+		return label;
+	}
+
 	private void resetView() {
 		yaw = DEFAULT_YAW;
 		pitch = DEFAULT_PITCH;
 		zoom = 1.0F;
+		panX = 0.0F;
+		panY = 0.0F;
+		panZ = 0.0F;
+		captureViewReference();
+	}
+
+	private void captureViewReference() {
+		viewCenterX = centerX;
+		viewCenterY = centerY;
+		viewCenterZ = centerZ;
+		viewSizeX = sizeX;
+		viewSizeY = sizeY;
+		viewSizeZ = sizeZ;
 	}
 
 	private static float normalize(final float degrees) {

@@ -30,7 +30,37 @@ public final class PreviewCamera {
 				/ Math.max(zoom, 0.05F);
 	}
 
+	public static float worldUnitsPerPixel(
+			final int sizeX,
+			final int sizeY,
+			final int sizeZ,
+			final float aspect,
+			final float zoom,
+			final float viewportHeight) {
+		float distance = cameraDistance(sizeX, sizeY, sizeZ, aspect, zoom);
+		float focal = 1.0F / (float) Math.tan(Math.toRadians(FOV_DEGREES) / 2.0F);
+		return 2.0F * distance / (focal * Math.max(1.0F, viewportHeight));
+	}
+
 	public record Ray(Vec3 origin, Vec3 direction) {
+	}
+
+	public record Basis(Vec3 right, Vec3 up) {
+	}
+
+	/**
+	 * World-space right/up vectors of the current orbit orientation. Panning
+	 * moves the view target along these vectors, keeping the orientation fixed.
+	 */
+	public static Basis cameraBasis(final float yawDegrees, final float pitchDegrees) {
+		Matrix4f viewRotation = new Matrix4f().rotationX((float) Math.toRadians(pitchDegrees));
+		viewRotation.mul(new Matrix4f().rotationY((float) Math.toRadians(yawDegrees)));
+		Matrix4f inverse = viewRotation.invert();
+		Vector3f right = inverse.transformDirection(new Vector3f(1.0F, 0.0F, 0.0F));
+		Vector3f up = inverse.transformDirection(new Vector3f(0.0F, 1.0F, 0.0F));
+		return new Basis(
+				new Vec3(right.x, right.y, right.z),
+				new Vec3(up.x, up.y, up.z));
 	}
 
 	/**

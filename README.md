@@ -33,11 +33,14 @@ through walls.
 - A compact HUD in the top-left shows total visible matches, hidden count, nearest match distance,
   per-preset counts and truncation markers. It can be turned off in **Settings**.
 - The **3D Preview** button in the preset editor opens an interactive 3D editor rendered with
-  real vanilla block models using perspective projection. Drag to rotate, scroll to zoom, click a
-  block to select it, and use the side buttons to **Replace**, **Remove**, **Anchor**, **Add**,
-  **Undo** and **Redo**. The **Layer** button cycles between all layers and each individual Y layer.
-  The selected block is outlined in cyan and the configured anchor entry in white. In Add mode a
-  ground grid lets you place a block in an empty cell, including the first block of an empty preset.
+  real vanilla block models using perspective projection. Drag to rotate, right-drag to pan, scroll
+  to zoom, and use **Mode: Select** for click-selection plus **Replace**, **Remove**, **Anchor**,
+  **Undo** and **Redo**. In **Mode: Place**, right-click places the current **Block: ...** directly,
+  left-click deletes the hovered block, and a translucent face overlay shows the placement target.
+  A ground grid supports placing in empty cells, including the first block of an empty preset.
+  The **Layer** button cycles between all layers and each individual Y layer. Selected blocks are
+  outlined in cyan and the configured anchor entry in white. The camera stays fixed while blocks
+  are placed or edited; **Reset view** refits it to the current pattern.
   `Delete`/`Backspace`, `Ctrl+Z`, `Ctrl+Y` and `Ctrl+Shift+Z` work as editing shortcuts.
 
 ## Usage
@@ -63,12 +66,13 @@ through walls.
    match or **Copy** to copy its coordinates. **Clear results** clears the matches and pauses
    scanning; use **Search again** to rescan loaded chunks.
 10. Click **3D Preview** at the top-left of the editor to preview and edit the working pattern with
-    real block models and perspective projection. Drag to rotate and scroll to zoom. Click a block
-    to select it (cyan outline), then use **Replace**, **Remove** or **Anchor**. Click **Add** and
-    then click a block face or a ground-grid cell to add a new block through the block picker;
-    clicking a ground cell lets you add the first block to an empty preset. **Undo**/**Redo**
+    real block models and perspective projection. Drag to rotate, right-drag to pan and scroll to
+    zoom. In **Mode: Select**, click a block to select it (cyan outline), then use **Replace**,
+    **Remove** or **Anchor**. Switch to **Mode: Place** to right-click place the block displayed on
+    the **Block: ...** button; left-click deletes the hovered block. The **Block: ...** button opens
+    the picker once and the chosen block is reused for subsequent placements. **Undo**/**Redo**
     restore preview edits (also `Ctrl+Z`/`Ctrl+Y`), and `Delete`/`Backspace` removes the selected
-    block. Use **Layer** to cycle All → each Y → All. **Done** or `Esc` returns to the
+    entry. Use **Layer** to cycle All → each Y → All. **Done** or `Esc` returns to the
     editor on the selected entry's page.
 
 The **Reload file** button re-reads `config/snowberry.json`, which is useful if you
@@ -130,12 +134,14 @@ Notes:
 - The 3D preview uses each block's default state and does not yet handle every block-entity/special
   model. It shows one block per coordinate; if a preset contains duplicate coordinates, only the
   last visible entry for that coordinate is edited from the 3D view.
-- The preview uses perspective projection and no longer draws a bounding-box wireframe; only the
-  configured anchor entry is outlined.
+- The preview uses perspective projection and no longer draws a bounding-box wireframe; the selected
+  block and configured anchor entry are outlined.
+- Preview camera framing is captured when the preview opens; adding, removing or replacing blocks
+  does not recenter or auto-zoom the view. **Reset view** refits the camera to the current pattern.
 - The anchor outline follows the preset's configured anchor entry; the scanner may automatically
   choose a different anchor at runtime.
-- In **Add** mode the ground grid sits at the current Y layer, or at the base layer when no layer is
-  selected. Clicking outside the grid or an occupied cell does nothing.
+- In **Mode: Place** the ground grid sits at the current Y layer, or at the base layer when no layer
+  is selected. Right-clicking outside the grid or an occupied cell does nothing.
 - The menu key defaults to `B` and the world-selection confirm key defaults to `H`; both can be
   changed under Controls → Misc. (`P` is used by vanilla for the Other Players screen.)
 
@@ -168,10 +174,11 @@ tracking, in-world block picking, two-corner region capture, the result list (pa
 hide/show, coordinate copy, clear/pause/resume), the HUD, the editor's 3D preview entry,
 block-model perspective rendering with correct rotation direction and zoom, layer slicing, the
 anchor outline, 3D ray picking, replacing/adding/removing blocks, anchor selection,
-undo/redo (including keyboard shortcuts), picker cancellation, empty-preset ground placement,
-layer-change selection clearing, resizing with the picker open, reloading resources while editing,
-editor selection/page sync, window resizing, resource reload and model-cache invalidation, and the
-preset/settings screens.
+undo/redo (including keyboard shortcuts), right-drag panning, select/place mode switching,
+place-mode face overlays, direct right-click placement and left-click deletion, the persistent
+placement block, stable camera framing while placing, picker cancellation, empty-preset ground placement, layer-change selection
+clearing, resizing with the picker open, reloading resources while editing, editor selection/page
+sync, window resizing, resource reload and model-cache invalidation, and the preset/settings screens.
 
 ## License
 

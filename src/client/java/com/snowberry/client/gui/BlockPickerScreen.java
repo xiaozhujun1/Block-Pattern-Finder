@@ -55,6 +55,10 @@ public final class BlockPickerScreen extends Screen {
 		Screen returnToPreview();
 
 		void onBlockChosen(Identifier blockId);
+
+		default @Nullable Identifier currentBlock() {
+			return null;
+		}
 	}
 
 	public BlockPickerScreen(int presetIndex, SnowberryConfig.Preset working, int editorPage, int entryIndex) {
@@ -168,6 +172,15 @@ public final class BlockPickerScreen extends Screen {
 		Component pageText = Component.translatable("snowberry.screen.page", page + 1, pages);
 		graphics.text(font, pageText, width - font.width(pageText) - 8, 8, 0xFFAAAAAA);
 		graphics.text(font, Component.translatable("snowberry.picker.info", visibleChoices.size()), contentLeft, 41, 0xFFAAAAAA);
+		if (previewTarget != null) {
+			Identifier current = previewTarget.currentBlock();
+			if (current != null) {
+				Block currentBlock = BuiltInRegistries.BLOCK.getValue(current);
+				String name = currentBlock == null ? current.toString() : currentBlock.getName().getString();
+				Component currentText = Component.translatable("snowberry.picker.current", name);
+				graphics.text(font, currentText, width - font.width(currentText) - 8, 41, 0xFFAAAAAA);
+			}
+		}
 		if (visibleChoices.isEmpty()) {
 			graphics.centeredText(font, Component.translatable("snowberry.picker.empty"), width / 2, 90, 0xFFCCCCCC);
 		}
