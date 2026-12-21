@@ -1,0 +1,27 @@
+{
+	"schemaVersion": 1,
+	"id": "snowberry",
+	"version": "${version}",
+	"name": "Snowberry",
+	"description": "Client-side search for configurable block patterns in loaded chunks, with through-wall bounding box highlights.",
+	"license": "CC0-1.0",
+	"icon": "assets/snowberry/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"com.snowberry.client.SnowberryClient"
+		]
+	},
+	"mixins": [
+		{
+			"config": "snowberry.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.4",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

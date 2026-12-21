@@ -1,0 +1,19 @@
+{
+	"schemaVersion": 1,
+	"id": "snowberry-gametest",
+	"version": "1.0.0",
+	"name": "Snowberry Client Gametest",
+	"environment": "client",
+	"entrypoints": {
+		"fabric-client-gametest": [
+			"com.snowberry.gametest.SnowberryClientGameTest"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.4",
+		"java": ">=25",
+		"fabric-api": "*",
+		"snowberry": "*"
+	}
+}

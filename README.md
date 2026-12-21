@@ -1,0 +1,146 @@
+# Snowberry
+
+A client-side Fabric mod that searches the chunks you have loaded for configurable
+block patterns and highlights every match with its minimal bounding box, optionally
+through walls.
+
+## Features
+
+- Define **presets** made of relative block offsets and block ids.
+- Matches are found in all client-loaded chunks (the search never forces chunks to load).
+- Each match is highlighted with an always-on-top wireframe box around its minimal bounding box.
+- Presets only match by block id; block state properties (facing, axis, ...) are ignored.
+- Scanning is sliced at chunk-section granularity and scheduled against a per-tick time budget.
+- Updates incrementally when chunks load/unload or blocks change; only affected sections are queued.
+- The anchor entry is chosen automatically per session from block frequencies in the sections around the player
+  (using section palette counts); the configured anchor is only a tie-break.
+- Reaching `maxMatchesPerPreset` is tracked per preset and shown as a `*` next to that preset's match count.
+- Global settings and presets are stored in `config/snowberry.json`.
+- In-game GUI (default key `B`, rebind under Controls → Misc) to manage presets and settings.
+- The preset list can be searched live by name, id or block id; each row shows entry count,
+  match count and truncation state, and supports enable/disable, edit, copy and delete.
+- Entries can pick a block through a searchable block picker that shows localized names,
+  namespaces and recently used blocks, instead of typing ids by hand.
+- The block picker can also enter **Pick in world**: aim at any block and press the confirm key
+  (default `H`) to write that block into the entry; `Esc` cancels.
+- **Select region** lets you pick two block corners with the crosshair. All non-air blocks in the
+  selected box become preset entries (offsets relative to the box minimum corner). The capture
+  only reads already-loaded chunks and is rejected if the selection is larger than 32768 blocks
+  or contains more than 2048 non-air blocks.
+- A **Results** screen groups matches by preset and shows coordinates and distance. Each match can
+  be hidden/shown individually, and its coordinates can be copied.
+- **Clear results** clears the current matches and pauses scanning until **Search again** is pressed.
+- A compact HUD in the top-left shows total visible matches, hidden count, nearest match distance,
+  per-preset counts and truncation markers. It can be turned off in **Settings**.
+
+## Usage
+
+1. Press `B` in game (or click the key binding in the controls menu).
+2. Search the preset list by name/id/block id, or click **New preset**.
+3. Edit the id, name, color and entries. Each entry has:
+   - `X`, `Y`, `Z`: its offset within the pattern;
+   - `block`: a block id such as `minecraft:obsidian`.
+   Use **Pick** to choose a block from the searchable block picker (recently used blocks are shown first),
+   or click **Pick in world** in that picker and press the confirm key (default `H`) while aiming at a block.
+4. **Anchor** selects the entry used when several entries tie for rarity; the scanner
+   automatically picks the rarest entry block present in a sample of loaded sections.
+5. Save. Matching is direct: all entries must be present at the translated positions.
+   The highlighted box is the smallest axis-aligned box containing the matched entries.
+6. Use **Settings** to toggle scanning/through-wall drawing and tune the scan budget,
+   result cap, render range and line width. The HUD can also be toggled here.
+7. Each preset row also offers **Copy** (creates a unique `<id>_copy` duplicate) and **Delete**.
+8. Click **Select region** in the editor, aim at two corners of the desired box and press the
+   confirm key (default `H`) at each corner. The editor replaces the current entries with the
+   captured non-air blocks; save to keep them. `Esc` cancels the capture.
+9. Open **Results** from the preset list to review matches by preset. Use **Hide**/**Show** per
+   match or **Copy** to copy its coordinates. **Clear results** clears the matches and pauses
+   scanning; use **Search again** to rescan loaded chunks.
+
+The **Reload file** button re-reads `config/snowberry.json`, which is useful if you
+edited it by hand. Editing through the GUI saves the file automatically.
+
+## Configuration
+
+The file is created on first launch at `config/snowberry.json`. Presets are global
+(shared by all worlds and servers), and match results are recomputed for each session.
+
+```json
+{
+  "schemaVersion": 1,
+  "settings": {
+    "enabled": true,
+    "throughWalls": true,
+    "showHud": true,
+    "scanBudgetMs": 2.0,
+    "maxMatchesPerPreset": 256,
+    "renderRange": 256.0,
+    "lineWidth": 2.0
+  },
+  "presets": [
+    {
+      "id": "obsidian_square",
+      "name": "Obsidian 2x2",
+      "enabled": true,
+      "color": "#FFD24A",
+      "anchorEntry": 0,
+      "entries": [
+        { "x": 0, "y": 0, "z": 0, "block": "minecraft:obsidian" },
+        { "x": 1, "y": 0, "z": 0, "block": "minecraft:obsidian" },
+        { "x": 0, "y": 0, "z": 1, "block": "minecraft:obsidian" },
+        { "x": 1, "y": 0, "z": 1, "block": "minecraft:obsidian" }
+      ]
+    }
+  ]
+}
+```
+
+Notes:
+
+- `scanBudgetMs` is the time spent scanning chunks in each client tick (0.5–20 ms).
+- `maxMatchesPerPreset` caps stored matches (1–10000); excess matches are ignored and the preset
+  is marked with `*` in the preset list. The flag resets on the next full rescan.
+- `renderRange` hides boxes whose center is farther than this many blocks from the camera (16–2048).
+- `lineWidth` is the stroke width of the box (1–10).
+- `throughWalls` toggles always-on-top box drawing; `showHud` toggles the top-left HUD.
+- Colors are `#RRGGBB` or `#AARRGGBB`.
+- A preset needs at least one non-air block. If the chosen anchor entry is air, the first
+  non-air entry is used as the scan anchor automatically.
+- Patterns only match when every required position is in a loaded chunk; matches near
+  still-loading chunk borders appear once those chunks are loaded.
+- The GUI stores the most recently picked block ids in `recentBlocks` for the block picker.
+- Hiding a match only suppresses its box and its HUD count; the match stays in the result list.
+  Hidden flags are cleared by a full rescan (config reload, level change, or Search again).
+- The menu key defaults to `B` and the world-selection confirm key defaults to `H`; both can be
+  changed under Controls → Misc. (`P` is used by vanilla for the Other Players screen.)
+
+## Restrictions
+
+- Client-side only: no server mod, commands or networking are involved.
+- Only current-dimension, loaded chunks are searched.
+- Blocks that are not loaded are never queried; nothing is saved about match results.
+- Patterns are not rotated or mirrored; add separate presets/entries for rotated variants.
+
+## Build
+
+Requires Java 25 and the Gradle wrapper.
+
+```bash
+./gradlew build
+```
+
+The mod jar is written to `build/libs/snowberry-1.0.0.jar`. Put it together with
+Fabric API in the `mods` folder of a Minecraft 26.4 Fabric profile. For development
+use `./gradlew runClient`.
+
+## Tests
+
+`./gradlew runClientGameTest` starts a development client with Fabric's client gametest API,
+creates a flat singleplayer world, places a test pattern behind a wall, and verifies scanning,
+automatic anchor selection, cross-chunk patterns, incremental removal, the through-wall
+highlight path, truncation reporting, preset search/copy, the block picker and recent-block
+tracking, in-world block picking, two-corner region capture, the result list (pagination,
+hide/show, coordinate copy, clear/pause/resume), the HUD, and the preset/settings screens.
+
+## License
+
+This template-derived project is available under the CC0 license.
