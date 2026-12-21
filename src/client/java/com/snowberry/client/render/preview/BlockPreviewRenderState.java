@@ -19,6 +19,7 @@ public record BlockPreviewRenderState(
 		int sizeZ,
 		@Nullable BlockPos anchor,
 		@Nullable BlockPos selected,
+		@Nullable PreviewGroundGrid groundGrid,
 		float yaw,
 		float pitch,
 		float zoom,
@@ -45,6 +46,7 @@ public record BlockPreviewRenderState(
 			final int sizeZ,
 			final @Nullable BlockPos anchor,
 			final @Nullable BlockPos selected,
+			final @Nullable PreviewGroundGrid groundGrid,
 			final float yaw,
 			final float pitch,
 			final float zoom,
@@ -56,7 +58,7 @@ public record BlockPreviewRenderState(
 			final int x1,
 			final int y1,
 			final @Nullable ScreenRectangle scissorArea) {
-		this(blocks, sizeX, sizeY, sizeZ, anchor, selected, yaw, pitch, zoom, centerX, centerY, centerZ, x0, y0, x1, y1, scissorArea,
+		this(blocks, sizeX, sizeY, sizeZ, anchor, selected, groundGrid, yaw, pitch, zoom, centerX, centerY, centerZ, x0, y0, x1, y1, scissorArea,
 				PictureInPictureRenderState.getBounds(x0, y0, x1, y1, scissorArea));
 	}
 }

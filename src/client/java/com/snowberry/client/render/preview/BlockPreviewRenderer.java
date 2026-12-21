@@ -7,6 +7,7 @@ import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.render.pip.PictureInPictureRenderer;
 import net.minecraft.client.renderer.Projection;
@@ -33,6 +34,8 @@ public final class BlockPreviewRenderer extends PictureInPictureRenderer<BlockPr
 	private static final int FULL_BRIGHT = 15728880;
 	private static final int ANCHOR_COLOR = 0xFFFFFFFF;
 	private static final int SELECTED_COLOR = 0xFF55FFFF;
+	private static final int GROUND_GRID_COLOR = 0xFF53606E;
+	private static final int GROUND_GRID_BORDER_COLOR = 0xFF8292A3;
 	private static final BlockDisplayContext DISPLAY_CONTEXT = BlockDisplayContext.create();
 	/**
 	 * Model parts and tint layers depend only on the block state. The cached
@@ -84,6 +87,29 @@ public final class BlockPreviewRenderer extends PictureInPictureRenderer<BlockPr
 				.mul(new Matrix4f().rotationY(yawRadians))
 				.mul(new Matrix4f().translation(-state.centerX(), -state.centerY(), -state.centerZ()));
 		poseStack.mulPose(viewTransform);
+
+		PreviewGroundGrid groundGrid = state.groundGrid();
+		if (groundGrid != null) {
+			float gridY = groundGrid.y() + 0.003F;
+			submitNodeCollector.submitCustomGeometry(poseStack, RenderTypes.lines(), (pose, buffer) -> {
+				for (int x = groundGrid.minX(); x <= groundGrid.maxX(); x++) {
+					addLine(buffer, pose, x, gridY, groundGrid.minZ(), x, gridY, groundGrid.maxZ(),
+							GROUND_GRID_COLOR, 2.0F);
+				}
+				for (int z = groundGrid.minZ(); z <= groundGrid.maxZ(); z++) {
+					addLine(buffer, pose, groundGrid.minX(), gridY, z, groundGrid.maxX(), gridY, z,
+							GROUND_GRID_COLOR, 2.0F);
+				}
+				addLine(buffer, pose, groundGrid.minX(), gridY, groundGrid.minZ(),
+						groundGrid.maxX(), gridY, groundGrid.minZ(), GROUND_GRID_BORDER_COLOR, 4.0F);
+				addLine(buffer, pose, groundGrid.minX(), gridY, groundGrid.maxZ(),
+						groundGrid.maxX(), gridY, groundGrid.maxZ(), GROUND_GRID_BORDER_COLOR, 4.0F);
+				addLine(buffer, pose, groundGrid.minX(), gridY, groundGrid.minZ(),
+						groundGrid.minX(), gridY, groundGrid.maxZ(), GROUND_GRID_BORDER_COLOR, 4.0F);
+				addLine(buffer, pose, groundGrid.maxX(), gridY, groundGrid.minZ(),
+						groundGrid.maxX(), gridY, groundGrid.maxZ(), GROUND_GRID_BORDER_COLOR, 4.0F);
+			});
+		}
 
 		for (PreviewBlock block : state.blocks()) {
 			BlockState blockState = block.state();
@@ -147,6 +173,35 @@ public final class BlockPreviewRenderer extends PictureInPictureRenderer<BlockPr
 				? FULL_BRIGHT : LightCoordsUtil.pack(blockState.getLightEmission(), 0);
 		BlockModelRenderState previous = MODEL_CACHE.putIfAbsent(blockState, created);
 		return previous == null ? created : previous;
+	}
+
+	private static void addLine(
+			final VertexConsumer buffer,
+			final PoseStack.Pose pose,
+			final float x0,
+			final float y0,
+			final float z0,
+			final float x1,
+			final float y1,
+			final float z1,
+			final int color,
+			final float width) {
+		addLineVertex(buffer, pose, x0, y0, z0, color, width);
+		addLineVertex(buffer, pose, x1, y1, z1, color, width);
+	}
+
+	private static void addLineVertex(
+			final VertexConsumer buffer,
+			final PoseStack.Pose pose,
+			final float x,
+			final float y,
+			final float z,
+			final int color,
+			final float width) {
+		buffer.addVertex(pose, x, y, z)
+				.setColor(color)
+				.setNormal(pose, 0.0F, 1.0F, 0.0F)
+				.setLineWidth(width);
 	}
 
 	@Override

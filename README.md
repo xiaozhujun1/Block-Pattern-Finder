@@ -36,7 +36,9 @@ through walls.
   real vanilla block models using perspective projection. Drag to rotate, scroll to zoom, click a
   block to select it, and use the side buttons to **Replace**, **Remove**, **Anchor**, **Add**,
   **Undo** and **Redo**. The **Layer** button cycles between all layers and each individual Y layer.
-  The selected block is outlined in cyan and the configured anchor entry in white.
+  The selected block is outlined in cyan and the configured anchor entry in white. In Add mode a
+  ground grid lets you place a block in an empty cell, including the first block of an empty preset.
+  `Delete`/`Backspace`, `Ctrl+Z`, `Ctrl+Y` and `Ctrl+Shift+Z` work as editing shortcuts.
 
 ## Usage
 
@@ -63,8 +65,10 @@ through walls.
 10. Click **3D Preview** at the top-left of the editor to preview and edit the working pattern with
     real block models and perspective projection. Drag to rotate and scroll to zoom. Click a block
     to select it (cyan outline), then use **Replace**, **Remove** or **Anchor**. Click **Add** and
-    then click a block face to add a new block through the block picker. **Undo**/**Redo** restore
-    preview edits. Use **Layer** to cycle All → each Y → All. **Done** or `Esc` returns to the
+    then click a block face or a ground-grid cell to add a new block through the block picker;
+    clicking a ground cell lets you add the first block to an empty preset. **Undo**/**Redo**
+    restore preview edits (also `Ctrl+Z`/`Ctrl+Y`), and `Delete`/`Backspace` removes the selected
+    block. Use **Layer** to cycle All → each Y → All. **Done** or `Esc` returns to the
     editor on the selected entry's page.
 
 The **Reload file** button re-reads `config/snowberry.json`, which is useful if you
@@ -130,8 +134,8 @@ Notes:
   configured anchor entry is outlined.
 - The anchor outline follows the preset's configured anchor entry; the scanner may automatically
   choose a different anchor at runtime.
-- **Add** needs an existing visible block face as an anchor; an empty preset still needs its first
-  entry added from the editor.
+- In **Add** mode the ground grid sits at the current Y layer, or at the base layer when no layer is
+  selected. Clicking outside the grid or an occupied cell does nothing.
 - The menu key defaults to `B` and the world-selection confirm key defaults to `H`; both can be
   changed under Controls → Misc. (`P` is used by vanilla for the Other Players screen.)
 
@@ -164,7 +168,9 @@ tracking, in-world block picking, two-corner region capture, the result list (pa
 hide/show, coordinate copy, clear/pause/resume), the HUD, the editor's 3D preview entry,
 block-model perspective rendering with correct rotation direction and zoom, layer slicing, the
 anchor outline, 3D ray picking, replacing/adding/removing blocks, anchor selection,
-undo/redo, editor selection/page sync, window resizing, resource reload and model-cache invalidation, and the
+undo/redo (including keyboard shortcuts), picker cancellation, empty-preset ground placement,
+layer-change selection clearing, resizing with the picker open, reloading resources while editing,
+editor selection/page sync, window resizing, resource reload and model-cache invalidation, and the
 preset/settings screens.
 
 ## License

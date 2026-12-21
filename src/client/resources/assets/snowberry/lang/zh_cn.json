@@ -102,7 +102,7 @@
 	"snowberry.preview.info": "%s 个方块 · %s×%s×%s",
 	"snowberry.preview.anchor_info": " · 锚点 %s, %s, %s",
 	"snowberry.preview.hint": "拖动旋转 · 滚轮缩放 · 点击选择",
-	"snowberry.preview.hint_add": "添加模式：点击方块表面添加方块",
+	"snowberry.preview.hint_add": "添加模式：点击方块表面或地面网格添加方块",
 	"snowberry.preview.hint_selected": "已选中方块：%s, %s, %s",
 	"snowberry.preview.layer_all": "层：全部",
 	"snowberry.preview.layer_y": "层：%s",

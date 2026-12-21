@@ -14,8 +14,11 @@ import com.snowberry.client.config.SnowberryConfig;
 import com.snowberry.client.render.preview.BlockPreviewRenderState;
 import com.snowberry.client.render.preview.PreviewBlock;
 import com.snowberry.client.render.preview.PreviewCamera;
+import com.snowberry.client.render.preview.PreviewGroundGrid;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.BlockPos;
@@ -52,6 +55,7 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 	private int sizeX = 1;
 	private int sizeY = 1;
 	private int sizeZ = 1;
+	private int minBlockY;
 	private float centerX;
 	private float centerY;
 	private float centerZ;
@@ -175,6 +179,7 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 			sizeX = 1;
 			sizeY = 1;
 			sizeZ = 1;
+			minBlockY = 0;
 			centerX = 0.0F;
 			centerY = 0.0F;
 			centerZ = 0.0F;
@@ -182,6 +187,7 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 			sizeX = maxX - minX + 1;
 			sizeY = maxY - minY + 1;
 			sizeZ = maxZ - minZ + 1;
+			minBlockY = minY;
 			centerX = (minX + maxX + 1) * 0.5F;
 			centerY = (minY + maxY + 1) * 0.5F;
 			centerZ = (minZ + maxZ + 1) * 0.5F;
@@ -351,14 +357,15 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 
 		super.extractRenderState(graphics);
 
-		if (blocks.isEmpty()) {
+		PreviewGroundGrid groundGrid = currentGroundGrid();
+		if (blocks.isEmpty() && groundGrid == null) {
 			graphics.centeredText(font, Component.translatable("snowberry.preview.empty"),
 					(viewportX0 + viewportX1) / 2, (viewportY0 + viewportY1) / 2, 0xFFAAAAAA);
 		} else {
 			BlockPos visibleAnchor = anchorVisible() ? anchor : null;
 			graphics.guiRenderState.addPicturesInPictureState(new BlockPreviewRenderState(
 					visibleBlocks(), sizeX, sizeY, sizeZ, visibleAnchor, selectedBlockPosForRender(),
-					yaw, pitch, zoom, centerX, centerY, centerZ,
+					groundGrid, yaw, pitch, zoom, centerX, centerY, centerZ,
 					viewportX0, viewportY0, viewportX1, viewportY1, null));
 		}
 	}
@@ -437,26 +444,64 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		return super.mouseScrolled(x, y, scrollX, scrollY);
 	}
 
+	@Override
+	public boolean keyPressed(final KeyEvent event) {
+		if (event.hasControlDownWithQuirk() && !event.hasAltDown()) {
+			if (event.shortcutKey() == InputConstants.KEYCODE_Z) {
+				if (event.hasShiftDown()) {
+					redo();
+				} else {
+					undo();
+				}
+				return true;
+			}
+			if (event.shortcutKey() == InputConstants.KEYCODE_Y) {
+				redo();
+				return true;
+			}
+		}
+		if (!event.hasAltDown()
+				&& (event.input() == InputConstants.KEY_DELETE || event.input() == InputConstants.KEY_BACKSPACE)) {
+			if (hasSelection()) {
+				removeSelected();
+				return true;
+			}
+		}
+		return super.keyPressed(event);
+	}
+
 	private boolean isInsideViewport(final double x, final double y) {
 		return x >= viewportX0 && x < viewportX1 && y >= viewportY0 && y < viewportY1;
 	}
 
+	private @Nullable PreviewGroundGrid currentGroundGrid() {
+		if (!addMode) {
+			return null;
+		}
+		int groundY = selectedY != null ? selectedY : (blocks.isEmpty() ? 0 : minBlockY);
+		int centerCellX = (int) Math.floor(centerX);
+		int centerCellZ = (int) Math.floor(centerZ);
+		int half = Math.max(3, Math.min(24,
+				Math.max((sizeX + 1) / 2 + 2, (sizeZ + 1) / 2 + 2)));
+		return new PreviewGroundGrid(groundY,
+				centerCellX - half, centerCellX + half,
+				centerCellZ - half, centerCellZ + half);
+	}
+
 	private void handleViewportClick(final double mouseX, final double mouseY) {
-		PickResult hit = pickBlockAt(mouseX, mouseY);
-		if (hit == null) {
-			if (!addMode && selectedEntryIndex != -1) {
-				selectedEntryIndex = -1;
-				refreshEditButtons();
+		PreviewCamera.Ray ray = rayAt(mouseX, mouseY);
+		PickResult hit = pickBlock(ray);
+		if (addMode) {
+			BlockPos target = hit != null ? hit.targetPos() : pickGround(ray);
+			if (target != null && !entryIndexByPos.containsKey(target.asLong())) {
+				beginAddAt(target);
 			}
 			return;
 		}
-		if (addMode) {
-			BlockPos target = hit.targetPos();
-			if (!entryIndexByPos.containsKey(target.asLong())) {
-				pendingAddPos = target;
-				addMode = false;
+		if (hit == null) {
+			if (selectedEntryIndex != -1) {
+				selectedEntryIndex = -1;
 				refreshEditButtons();
-				openPicker();
 			}
 			return;
 		}
@@ -467,10 +512,13 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		}
 	}
 
-	private @Nullable PickResult pickBlockAt(final double mouseX, final double mouseY) {
-		PreviewCamera.Ray ray = PreviewCamera.rayFromViewport(
+	private PreviewCamera.Ray rayAt(final double mouseX, final double mouseY) {
+		return PreviewCamera.rayFromViewport(
 				centerX, centerY, centerZ, sizeX, sizeY, sizeZ, yaw, pitch, zoom,
 				viewportX0, viewportY0, viewportX1, viewportY1, mouseX, mouseY);
+	}
+
+	private @Nullable PickResult pickBlock(final PreviewCamera.Ray ray) {
 		Vec3 origin = ray.origin();
 		Vec3 direction = ray.direction();
 		PickResult best = null;
@@ -483,6 +531,37 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 			}
 		}
 		return best;
+	}
+
+	private @Nullable BlockPos pickGround(final PreviewCamera.Ray ray) {
+		PreviewGroundGrid grid = currentGroundGrid();
+		if (grid == null) {
+			return null;
+		}
+		Vec3 origin = ray.origin();
+		Vec3 direction = ray.direction();
+		if (Math.abs(direction.y) < 1.0E-9) {
+			return null;
+		}
+		double t = (grid.y() - origin.y) / direction.y;
+		if (t <= 0.0) {
+			return null;
+		}
+		int cellX = (int) Math.floor(origin.x + direction.x * t);
+		int cellZ = (int) Math.floor(origin.z + direction.z * t);
+		if (cellX < grid.minX() || cellX >= grid.maxX()
+				|| cellZ < grid.minZ() || cellZ >= grid.maxZ()) {
+			return null;
+		}
+		BlockPos target = new BlockPos(cellX, grid.y(), cellZ);
+		return entryIndexByPos.containsKey(target.asLong()) ? null : target;
+	}
+
+	private void beginAddAt(final BlockPos target) {
+		pendingAddPos = target;
+		addMode = false;
+		refreshEditButtons();
+		openPicker();
 	}
 
 	private static @Nullable PickResult intersect(final Vec3 origin, final Vec3 direction, final PreviewBlock block) {

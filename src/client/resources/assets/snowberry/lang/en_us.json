@@ -102,7 +102,7 @@
 	"snowberry.preview.info": "%s blocks · %s×%s×%s",
 	"snowberry.preview.anchor_info": " · anchor %s, %s, %s",
 	"snowberry.preview.hint": "Drag to rotate · Scroll to zoom · Click to select",
-	"snowberry.preview.hint_add": "Add mode: click a block face to add a block",
+	"snowberry.preview.hint_add": "Add mode: click a block face or the ground grid to add",
 	"snowberry.preview.hint_selected": "Selected block at %s, %s, %s",
 	"snowberry.preview.layer_all": "Layer: All",
 	"snowberry.preview.layer_y": "Layer: %s",
