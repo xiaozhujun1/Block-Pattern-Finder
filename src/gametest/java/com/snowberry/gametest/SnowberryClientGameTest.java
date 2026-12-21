@@ -1,11 +1,16 @@
 package com.snowberry.gametest;
 
+import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.snowberry.client.SnowberryClient;
 import com.snowberry.client.config.SnowberryConfig;
 import com.snowberry.client.gui.BlockPickerScreen;
+import com.snowberry.client.gui.BlockPreviewScreen;
 import com.snowberry.client.gui.PresetEditorScreen;
 import com.snowberry.client.gui.PresetListScreen;
 import com.snowberry.client.gui.ResultListScreen;
@@ -327,6 +332,183 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 			context.waitFor(client -> !SnowberryClient.config.settings.showHud
 					&& !SnowberryClient.searchManager().renderData().showHud(), 20);
 
+			// The editor's 3D button previews the current working preset and returns to the editor.
+			context.clickScreenButton("snowberry.button.edit");
+			context.waitForScreen(PresetEditorScreen.class);
+			context.clickScreenButton("snowberry.button.preview_3d");
+			context.waitForScreen(BlockPreviewScreen.class);
+			context.waitTicks(2);
+			context.takeScreenshot("snowberry_preset_model_preview");
+			context.clickScreenButton("snowberry.button.done");
+			context.waitForScreen(PresetEditorScreen.class);
+			context.clickScreenButton("snowberry.button.cancel");
+			context.waitForScreen(PresetListScreen.class);
+
+			// M0: real block models rendered in a picture-in-picture GUI target.
+			List<SnowberryConfig.Entry> previewEntries = List.of(
+					entry(-1, 0, -1, "minecraft:stone"),
+					entry(0, 0, -1, "minecraft:stone_bricks"),
+					entry(1, 0, -1, "minecraft:stone"),
+					entry(-1, 0, 0, "minecraft:stone_bricks"),
+					entry(0, 0, 0, "minecraft:gold_block"),
+					entry(1, 0, 0, "minecraft:stone_bricks"),
+					entry(-1, 0, 1, "minecraft:stone"),
+					entry(0, 0, 1, "minecraft:stone_bricks"),
+					entry(1, 0, 1, "minecraft:stone"),
+					entry(0, 1, 0, "minecraft:diamond_block"),
+					entry(-1, 1, 0, "minecraft:oak_stairs"),
+					entry(1, 1, 0, "minecraft:glass"),
+					entry(0, 1, -1, "minecraft:oak_slab"),
+					entry(0, 1, 1, "minecraft:oak_planks"));
+			SnowberryConfig.Preset demoPreset = previewPreset(previewEntries, 9);
+			context.setScreen(() -> new BlockPreviewScreen(demoPreset, selected -> null));
+			context.waitForScreen(BlockPreviewScreen.class);
+			context.waitTicks(2);
+			context.takeScreenshot("snowberry_model_preview");
+			clickButtonWithText(context, "Layer: All");
+			context.waitTicks(1);
+			context.takeScreenshot("snowberry_model_preview_layer0");
+			clickButtonWithText(context, "Layer: 0");
+			context.waitTicks(1);
+			context.takeScreenshot("snowberry_model_preview_layer1");
+			clickButtonWithText(context, "Layer: 1");
+			context.waitTicks(1);
+			float yawBefore = context.computeOnClient(SnowberryClientGameTest::previewYaw);
+			double[] center = context.computeOnClient(SnowberryClientGameTest::previewViewportCenter);
+			context.getInput().setCursorPos(center[0], center[1]);
+			context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+			context.getInput().moveCursor(50.0, 0.0);
+			context.waitTicks(1);
+			context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+			context.waitTicks(1);
+			float yawAfter = context.computeOnClient(SnowberryClientGameTest::previewYaw);
+			if (yawAfter <= yawBefore) {
+				throw new AssertionError("Dragging right should increase preview yaw (was "
+						+ yawBefore + ", now " + yawAfter + ")");
+			}
+			context.getInput().scroll(2.0);
+			context.waitTicks(1);
+			context.takeScreenshot("snowberry_model_preview_rotated");
+			int[] windowSize = context.computeOnClient(client -> new int[] {
+					client.getWindow().getWidth(), client.getWindow().getHeight()
+			});
+			context.getInput().resizeWindow(960, 540);
+			context.waitTicks(2);
+			context.takeScreenshot("snowberry_model_preview_resized");
+			context.getInput().resizeWindow(windowSize[0], windowSize[1]);
+			context.waitTicks(2);
+			context.clickScreenButton("snowberry.button.done");
+			context.waitForScreen(null);
+
+			// Resource reloads clear the preview model cache and the preview can be reopened.
+			CompletableFuture<Void> reload = context.computeOnClient(client -> client.reloadResourcePacks());
+			context.waitFor(client -> reload.isDone() && client.gui.overlay() == null, 400);
+			reload.join();
+			context.waitTicks(2);
+			context.setScreen(() -> new BlockPreviewScreen(previewPreset(previewEntries, 9), selected -> null));
+			context.waitForScreen(BlockPreviewScreen.class);
+			context.waitTicks(2);
+			context.takeScreenshot("snowberry_model_preview_after_reload");
+			context.clickScreenButton("snowberry.button.done");
+			context.waitForScreen(null);
+
+			// A single cube makes the perspective convergence easy to inspect.
+			context.setScreen(() -> new BlockPreviewScreen(
+					previewPreset(List.of(entry(0, 0, 0, "minecraft:stone")), -1), selected -> null));
+			context.waitForScreen(BlockPreviewScreen.class);
+			context.waitTicks(2);
+			context.takeScreenshot("snowberry_model_preview_single_block");
+			context.clickScreenButton("snowberry.button.done");
+			context.waitForScreen(null);
+
+			// M2: ray picking, replacement, face-adding, anchor selection, removal and undo/redo.
+			AtomicInteger returnedSelection = new AtomicInteger(-2);
+			SnowberryConfig.Preset editPreset = previewPreset(
+					List.of(entry(0, 0, 0, "minecraft:stone")), 0);
+			context.setScreen(() -> new BlockPreviewScreen(editPreset, selected -> {
+				returnedSelection.set(selected);
+				return null;
+			}));
+			context.waitForScreen(BlockPreviewScreen.class);
+			context.waitTicks(2);
+			context.takeScreenshot("snowberry_model_preview_edit");
+			clickPreviewViewportCenter(context);
+			int pickedEntry = context.computeOnClient(SnowberryClientGameTest::previewSelectedEntry);
+			if (pickedEntry != 0) {
+				throw new AssertionError("Expected ray picking to select entry 0, got " + pickedEntry);
+			}
+			context.takeScreenshot("snowberry_model_preview_edit_selected");
+
+			context.clickScreenButton("snowberry.button.replace");
+			context.waitForScreen(BlockPickerScreen.class);
+			choosePreviewBlock(context, "gold_block", "Block of Gold (minecraft)");
+			context.waitFor(client -> "minecraft:gold_block".equals(editPreset.entries.get(0).block), 20);
+			context.takeScreenshot("snowberry_model_preview_edit_replaced");
+
+			context.clickScreenButton("snowberry.button.add_block");
+			clickPreviewViewportCenter(context);
+			context.waitForScreen(BlockPickerScreen.class);
+			choosePreviewBlock(context, "diamond_block", "Block of Diamond (minecraft)");
+			context.waitFor(client -> editPreset.entries.size() == 2, 20);
+			context.runOnClient(client -> {
+				SnowberryConfig.Entry first = editPreset.entries.get(0);
+				SnowberryConfig.Entry second = editPreset.entries.get(1);
+				if (!"minecraft:gold_block".equals(first.block)
+						|| first.x != 0 || first.y != 0 || first.z != 0) {
+					throw new AssertionError("Replace changed more than the selected block");
+				}
+				if (!"minecraft:diamond_block".equals(second.block)) {
+					throw new AssertionError("Added entry used unexpected block: " + second.block);
+				}
+				int distance = Math.abs(second.x - first.x) + Math.abs(second.y - first.y)
+						+ Math.abs(second.z - first.z);
+				if (distance != 1) {
+					throw new AssertionError("Added entry is not on the clicked face: "
+							+ second.x + "," + second.y + "," + second.z);
+				}
+				if (previewSelectedEntry(client) != 1) {
+					throw new AssertionError("Added entry was not selected");
+				}
+			});
+			context.takeScreenshot("snowberry_model_preview_edit_added");
+
+			context.clickScreenButton("snowberry.button.set_anchor");
+			context.waitFor(client -> editPreset.anchorEntry == 1, 20);
+			context.clickScreenButton("snowberry.button.remove");
+			context.waitFor(client -> editPreset.entries.size() == 1 && editPreset.anchorEntry == 0, 20);
+			if (context.computeOnClient(SnowberryClientGameTest::previewSelectedEntry) != -1) {
+				throw new AssertionError("Removing the selected entry should clear the selection");
+			}
+			context.takeScreenshot("snowberry_model_preview_edit_removed");
+			context.clickScreenButton("snowberry.button.undo");
+			context.waitFor(client -> editPreset.entries.size() == 2 && editPreset.anchorEntry == 1, 20);
+			if (context.computeOnClient(SnowberryClientGameTest::previewSelectedEntry) != 1) {
+				throw new AssertionError("Undo did not restore the previous selection");
+			}
+			context.clickScreenButton("snowberry.button.redo");
+			context.waitFor(client -> editPreset.entries.size() == 1 && editPreset.anchorEntry == 0, 20);
+			context.clickScreenButton("snowberry.button.done");
+			context.waitForScreen(null);
+			if (context.computeOnClient(client -> returnedSelection.get()) != -1) {
+				throw new AssertionError("Preview returned an unexpected selection");
+			}
+
+			// Returning from the preview opens the editor on the selected entry's page and marks it.
+			List<SnowberryConfig.Entry> syncEntries = new ArrayList<>();
+			for (int i = 0; i < 6; i++) {
+				syncEntries.add(entry(i, 0, 0, "minecraft:stone"));
+			}
+			SnowberryConfig.Preset syncPreset = previewPreset(syncEntries, 0);
+			context.setScreen(() -> new PresetEditorScreen(-1, syncPreset, 0, null, 5));
+			context.waitForScreen(PresetEditorScreen.class);
+			int syncPage = context.computeOnClient(SnowberryClientGameTest::editorPage);
+			if (syncPage != 1) {
+				throw new AssertionError("Expected the editor to open on page 1 for entry 5, got " + syncPage);
+			}
+			context.takeScreenshot("snowberry_preset_editor_selection_sync");
+			context.clickScreenButton("snowberry.button.cancel");
+			context.waitForScreen(PresetListScreen.class);
+
 			context.setScreen(() -> null);
 			context.waitForScreen(null);
 		}
@@ -339,6 +521,17 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 		entry.z = z;
 		entry.block = block;
 		return entry;
+	}
+
+	private static SnowberryConfig.Preset previewPreset(List<SnowberryConfig.Entry> entries, int anchorEntry) {
+		SnowberryConfig.Preset preset = new SnowberryConfig.Preset();
+		preset.id = "preview_test";
+		preset.name = "Preview test";
+		preset.enabled = true;
+		preset.color = "#FFD24A";
+		preset.anchorEntry = anchorEntry;
+		preset.entries = new ArrayList<>(entries);
+		return preset;
 	}
 
 	private static int presetMatchCount(Minecraft client, String presetId) {
@@ -381,5 +574,82 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 			}
 			throw new AssertionError("Could not find button with text: " + text);
 		});
+	}
+
+	private static float previewYaw(Minecraft client) {
+		Screen screen = client.gui.screen();
+		if (!(screen instanceof BlockPreviewScreen)) {
+			throw new AssertionError("Preview screen is not open");
+		}
+		try {
+			Field field = BlockPreviewScreen.class.getDeclaredField("yaw");
+			field.setAccessible(true);
+			return field.getFloat(screen);
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError("Unable to read preview yaw", e);
+		}
+	}
+
+	private static int previewSelectedEntry(Minecraft client) {
+		Screen screen = client.gui.screen();
+		if (!(screen instanceof BlockPreviewScreen)) {
+			throw new AssertionError("Preview screen is not open");
+		}
+		return readPreviewInt(screen, "selectedEntryIndex");
+	}
+
+	private static int editorPage(Minecraft client) {
+		Screen screen = client.gui.screen();
+		if (!(screen instanceof PresetEditorScreen)) {
+			throw new AssertionError("Preset editor is not open");
+		}
+		try {
+			Field field = PresetEditorScreen.class.getDeclaredField("page");
+			field.setAccessible(true);
+			return field.getInt(screen);
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError("Unable to read editor page", e);
+		}
+	}
+
+	private static double[] previewViewportCenter(Minecraft client) {
+		Screen screen = client.gui.screen();
+		if (!(screen instanceof BlockPreviewScreen)) {
+			throw new AssertionError("Preview screen is not open");
+		}
+		int x0 = readPreviewInt(screen, "viewportX0");
+		int x1 = readPreviewInt(screen, "viewportX1");
+		int y0 = readPreviewInt(screen, "viewportY0");
+		int y1 = readPreviewInt(screen, "viewportY1");
+		double scale = client.getWindow().getGuiScale();
+		return new double[] { (x0 + x1) * 0.5 * scale, (y0 + y1) * 0.5 * scale };
+	}
+
+	private static int readPreviewInt(Screen screen, String fieldName) {
+		try {
+			Field field = BlockPreviewScreen.class.getDeclaredField(fieldName);
+			field.setAccessible(true);
+			return field.getInt(screen);
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError("Unable to read preview field " + fieldName, e);
+		}
+	}
+
+	private static void clickPreviewViewportCenter(ClientGameTestContext context) {
+		double[] center = context.computeOnClient(SnowberryClientGameTest::previewViewportCenter);
+		context.getInput().setCursorPos(center[0], center[1]);
+		context.waitTicks(1);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(1);
+		context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(1);
+	}
+
+	private static void choosePreviewBlock(ClientGameTestContext context, String query, String label) {
+		context.getInput().typeChars(query);
+		context.waitTicks(2);
+		clickButtonWithText(context, label);
+		context.waitForScreen(BlockPreviewScreen.class);
+		context.waitTicks(1);
 	}
 }

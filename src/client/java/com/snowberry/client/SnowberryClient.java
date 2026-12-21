@@ -9,6 +9,7 @@ import com.snowberry.client.gui.PresetListScreen;
 import com.snowberry.client.interaction.WorldPickManager;
 import com.snowberry.client.render.SnowberryHud;
 import com.snowberry.client.render.StructureRenderer;
+import com.snowberry.client.render.preview.BlockPreviewRenderer;
 import com.snowberry.client.search.SearchManager;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
@@ -17,11 +18,15 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingContext;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.fabricmc.fabric.api.client.rendering.v1.PictureInPictureRendererRegistry;
+import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.world.level.block.Block;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,6 +60,10 @@ public class SnowberryClient implements ClientModInitializer {
 		StructureRenderer.register(searchManager);
 		HudElementRegistry.attachElementAfter(VanillaHudElements.CHAT,
 				Identifier.fromNamespaceAndPath(MOD_ID, "hud"), new SnowberryHud(searchManager));
+		PictureInPictureRendererRegistry.register(context -> new BlockPreviewRenderer());
+		ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(
+				Identifier.fromNamespaceAndPath(MOD_ID, "preview_model_cache"),
+				(ResourceManagerReloadListener) manager -> BlockPreviewRenderer.clearModelCache());
 
 		LOGGER.info("Snowberry initialized with {} configured preset(s)", config.presets.size());
 	}

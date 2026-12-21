@@ -32,6 +32,11 @@ through walls.
 - **Clear results** clears the current matches and pauses scanning until **Search again** is pressed.
 - A compact HUD in the top-left shows total visible matches, hidden count, nearest match distance,
   per-preset counts and truncation markers. It can be turned off in **Settings**.
+- The **3D Preview** button in the preset editor opens an interactive 3D editor rendered with
+  real vanilla block models using perspective projection. Drag to rotate, scroll to zoom, click a
+  block to select it, and use the side buttons to **Replace**, **Remove**, **Anchor**, **Add**,
+  **Undo** and **Redo**. The **Layer** button cycles between all layers and each individual Y layer.
+  The selected block is outlined in cyan and the configured anchor entry in white.
 
 ## Usage
 
@@ -55,6 +60,12 @@ through walls.
 9. Open **Results** from the preset list to review matches by preset. Use **Hide**/**Show** per
    match or **Copy** to copy its coordinates. **Clear results** clears the matches and pauses
    scanning; use **Search again** to rescan loaded chunks.
+10. Click **3D Preview** at the top-left of the editor to preview and edit the working pattern with
+    real block models and perspective projection. Drag to rotate and scroll to zoom. Click a block
+    to select it (cyan outline), then use **Replace**, **Remove** or **Anchor**. Click **Add** and
+    then click a block face to add a new block through the block picker. **Undo**/**Redo** restore
+    preview edits. Use **Layer** to cycle All → each Y → All. **Done** or `Esc` returns to the
+    editor on the selected entry's page.
 
 The **Reload file** button re-reads `config/snowberry.json`, which is useful if you
 edited it by hand. Editing through the GUI saves the file automatically.
@@ -110,6 +121,17 @@ Notes:
 - The GUI stores the most recently picked block ids in `recentBlocks` for the block picker.
 - Hiding a match only suppresses its box and its HUD count; the match stays in the result list.
   Hidden flags are cleared by a full rescan (config reload, level change, or Search again).
+- Preview edits modify the editor's working copy only; use the editor's **Save** button to write
+  them to the config file.
+- The 3D preview uses each block's default state and does not yet handle every block-entity/special
+  model. It shows one block per coordinate; if a preset contains duplicate coordinates, only the
+  last visible entry for that coordinate is edited from the 3D view.
+- The preview uses perspective projection and no longer draws a bounding-box wireframe; only the
+  configured anchor entry is outlined.
+- The anchor outline follows the preset's configured anchor entry; the scanner may automatically
+  choose a different anchor at runtime.
+- **Add** needs an existing visible block face as an anchor; an empty preset still needs its first
+  entry added from the editor.
 - The menu key defaults to `B` and the world-selection confirm key defaults to `H`; both can be
   changed under Controls → Misc. (`P` is used by vanilla for the Other Players screen.)
 
@@ -139,7 +161,11 @@ creates a flat singleplayer world, places a test pattern behind a wall, and veri
 automatic anchor selection, cross-chunk patterns, incremental removal, the through-wall
 highlight path, truncation reporting, preset search/copy, the block picker and recent-block
 tracking, in-world block picking, two-corner region capture, the result list (pagination,
-hide/show, coordinate copy, clear/pause/resume), the HUD, and the preset/settings screens.
+hide/show, coordinate copy, clear/pause/resume), the HUD, the editor's 3D preview entry,
+block-model perspective rendering with correct rotation direction and zoom, layer slicing, the
+anchor outline, 3D ray picking, replacing/adding/removing blocks, anchor selection,
+undo/redo, editor selection/page sync, window resizing, resource reload and model-cache invalidation, and the
+preset/settings screens.
 
 ## License
 

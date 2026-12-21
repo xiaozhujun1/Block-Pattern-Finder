@@ -20,6 +20,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Block;
+import org.jspecify.annotations.Nullable;
 
 public final class BlockPickerScreen extends Screen {
 	private static final int ROW_HEIGHT = 22;
@@ -30,6 +31,7 @@ public final class BlockPickerScreen extends Screen {
 	private final SnowberryConfig.Preset working;
 	private final int entryIndex;
 	private final int editorPage;
+	private final @Nullable PreviewTarget previewTarget;
 	private final List<BlockChoice> allChoices = new ArrayList<>();
 	private final Map<Identifier, BlockChoice> choiceById = new HashMap<>();
 	private final List<BlockChoice> visibleChoices = new ArrayList<>();
@@ -49,13 +51,33 @@ public final class BlockPickerScreen extends Screen {
 		}
 	}
 
+	public interface PreviewTarget {
+		Screen returnToPreview();
+
+		void onBlockChosen(Identifier blockId);
+	}
+
 	public BlockPickerScreen(int presetIndex, SnowberryConfig.Preset working, int editorPage, int entryIndex) {
 		super(Component.translatable("snowberry.picker.title"));
 		this.presetIndex = presetIndex;
 		this.working = working;
 		this.editorPage = editorPage;
 		this.entryIndex = entryIndex;
+		this.previewTarget = null;
+		loadChoices();
+	}
 
+	public BlockPickerScreen(PreviewTarget previewTarget) {
+		super(Component.translatable("snowberry.picker.title"));
+		this.presetIndex = -1;
+		this.working = null;
+		this.editorPage = 0;
+		this.entryIndex = -1;
+		this.previewTarget = previewTarget;
+		loadChoices();
+	}
+
+	private void loadChoices() {
 		for (Identifier id : BuiltInRegistries.BLOCK.keySet()) {
 			Block block = BuiltInRegistries.BLOCK.getValue(id);
 			if (block == null) {
@@ -111,7 +133,7 @@ public final class BlockPickerScreen extends Screen {
 
 		int buttonY = height - 28;
 		int cancelWidth = 70;
-		int worldWidth = Math.min(92, Math.max(60, contentWidth - 200));
+		int worldWidth = previewTarget == null ? Math.min(92, Math.max(60, contentWidth - 200)) : 0;
 		int pageWidth = Math.min(60, Math.max(40, (contentWidth - worldWidth - cancelWidth - 12) / 2));
 		if (pages > 1) {
 			addRenderableWidget(Button.builder(Component.translatable("snowberry.button.prev"), button -> changePage(page - 1))
@@ -119,9 +141,11 @@ public final class BlockPickerScreen extends Screen {
 			addRenderableWidget(Button.builder(Component.translatable("snowberry.button.next"), button -> changePage(page + 1))
 					.bounds(contentLeft + pageWidth + 4, buttonY, pageWidth, 20).build());
 		}
-		int worldX = contentLeft + contentWidth - cancelWidth - 6 - worldWidth;
-		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.pick_world"), button -> startWorldPick())
-				.bounds(worldX, buttonY, worldWidth, 20).build());
+		if (previewTarget == null) {
+			int worldX = contentLeft + contentWidth - cancelWidth - 6 - worldWidth;
+			addRenderableWidget(Button.builder(Component.translatable("snowberry.button.pick_world"), button -> startWorldPick())
+					.bounds(worldX, buttonY, worldWidth, 20).build());
+		}
 		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.cancel"), button -> this.onClose())
 				.bounds(contentLeft + contentWidth - cancelWidth, buttonY, cancelWidth, 20).build());
 		setInitialFocus(searchBox);
@@ -182,23 +206,37 @@ public final class BlockPickerScreen extends Screen {
 	}
 
 	private void selectBlock(Identifier blockId) {
-		if (entryIndex >= 0 && entryIndex < working.entries.size()) {
-			working.entries.get(entryIndex).block = blockId.toString();
-		}
 		String idString = blockId.toString();
+		if (previewTarget != null) {
+			SnowberryClient.rememberRecentBlock(idString);
+			ConfigManager.save(SnowberryClient.config);
+			previewTarget.onBlockChosen(blockId);
+			this.minecraft.gui.setScreen(previewTarget.returnToPreview());
+			return;
+		}
+		if (working != null && entryIndex >= 0 && entryIndex < working.entries.size()) {
+			working.entries.get(entryIndex).block = idString;
+		}
 		SnowberryClient.rememberRecentBlock(idString);
 		ConfigManager.save(SnowberryClient.config);
 		returnToEditor();
 	}
 
 	private void startWorldPick() {
+		if (previewTarget != null || working == null) {
+			return;
+		}
 		this.minecraft.gui.setScreen(null);
 		SnowberryClient.startBlockWorldPick(presetIndex, working, editorPage, entryIndex);
 	}
 
 	@Override
 	public void onClose() {
-		returnToEditor();
+		if (previewTarget != null) {
+			this.minecraft.gui.setScreen(previewTarget.returnToPreview());
+		} else {
+			returnToEditor();
+		}
 	}
 
 	private void returnToEditor() {

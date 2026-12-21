@@ -32,6 +32,8 @@ public final class PresetEditorScreen extends Screen {
 	private EditBox colorBox;
 	private EditBox anchorBox;
 	private Component error;
+	private final int highlightedEntry;
+	private boolean pendingHighlight;
 
 	private record EntryRow(int index, EditBox x, EditBox y, EditBox z, EditBox block) {
 	}
@@ -42,6 +44,8 @@ public final class PresetEditorScreen extends Screen {
 		this.presetIndex = editing ? presetIndex : -1;
 		this.working = editing ? copy(SnowberryClient.config.presets.get(presetIndex)) : newPreset();
 		this.entries = working.entries;
+		this.highlightedEntry = -1;
+		this.pendingHighlight = false;
 	}
 
 	public PresetEditorScreen(int presetIndex, SnowberryConfig.Preset working, int page) {
@@ -49,12 +53,23 @@ public final class PresetEditorScreen extends Screen {
 	}
 
 	public PresetEditorScreen(int presetIndex, SnowberryConfig.Preset working, int page, Component error) {
+		this(presetIndex, working, page, error, -1);
+	}
+
+	public PresetEditorScreen(
+			int presetIndex,
+			SnowberryConfig.Preset working,
+			int page,
+			Component error,
+			int highlightedEntry) {
 		super(Component.translatable(presetIndex >= 0 ? "snowberry.editor.title" : "snowberry.editor.new_title"));
 		this.presetIndex = presetIndex;
 		this.working = working;
 		this.entries = working.entries;
 		this.page = page;
 		this.error = error;
+		this.highlightedEntry = highlightedEntry;
+		this.pendingHighlight = highlightedEntry >= 0;
 	}
 
 	@Override
@@ -62,6 +77,7 @@ public final class PresetEditorScreen extends Screen {
 		entryRows.clear();
 		contentWidth = Math.min(380, Math.max(240, width - 24));
 		contentLeft = (width - contentWidth) / 2;
+		addButton(contentLeft, 4, 80, Component.translatable("snowberry.button.preview_3d"), button -> openPreview());
 		int gap = 6;
 		int idWidth = Math.max(50, contentWidth * 28 / 100);
 		int nameWidth = Math.max(60, contentWidth * 34 / 100);
@@ -82,6 +98,12 @@ public final class PresetEditorScreen extends Screen {
 		rowsPerPage = Math.max(1, (bottomRow1 - entriesStartY) / 24);
 		pages = Math.max(1, (entries.size() + rowsPerPage - 1) / rowsPerPage);
 		page = Math.max(0, Math.min(page, pages - 1));
+		if (pendingHighlight) {
+			pendingHighlight = false;
+			if (highlightedEntry >= 0 && highlightedEntry < entries.size()) {
+				page = Math.min(pages - 1, highlightedEntry / rowsPerPage);
+			}
+		}
 
 		int cellGap = 4;
 		int cellWidth = 34;
@@ -148,6 +170,14 @@ public final class PresetEditorScreen extends Screen {
 			graphics.text(font, Component.literal("Y"), contentLeft + 38, entriesStartY - 12, 0xFFAAAAAA);
 			graphics.text(font, Component.literal("Z"), contentLeft + 76, entriesStartY - 12, 0xFFAAAAAA);
 			graphics.text(font, Component.translatable("snowberry.editor.block"), contentLeft + 114, entriesStartY - 12, 0xFFAAAAAA);
+			if (contentLeft >= 6) {
+				for (EntryRow row : entryRows) {
+					if (row.index() == highlightedEntry) {
+						int rowY = row.block().getY();
+						graphics.fill(contentLeft - 6, rowY, contentLeft - 3, rowY + 18, 0xFFFFD24A);
+					}
+				}
+			}
 		}
 	}
 
@@ -172,6 +202,13 @@ public final class PresetEditorScreen extends Screen {
 	private void openBlockPicker(int entryIndex) {
 		captureFields();
 		this.minecraft.gui.setScreen(new BlockPickerScreen(presetIndex, working, page, entryIndex));
+	}
+
+	private void openPreview() {
+		captureFields();
+		int returnPage = page;
+		this.minecraft.gui.setScreen(new BlockPreviewScreen(working,
+				selectedEntryIndex -> new PresetEditorScreen(presetIndex, working, returnPage, null, selectedEntryIndex)));
 	}
 
 	private void startRegionPick() {
