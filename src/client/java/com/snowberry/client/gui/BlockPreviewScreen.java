@@ -4,9 +4,11 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.IntFunction;
 
@@ -108,6 +110,7 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 	private int viewportY1;
 	private int sidebarX;
 	private int sidebarWidth;
+	private int recentRowY = -1;
 
 	private @Nullable Button layerButton;
 	private @Nullable Button modeButton;
@@ -303,13 +306,14 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		contentWidth = Math.min(460, Math.max(240, width - 24));
 		contentLeft = (width - contentWidth) / 2;
 		if (session != null) {
-			addRenderableWidget(Button.builder(Component.translatable("snowberry.button.classic_editor"),
-							button -> openClassicEditor())
-					.bounds(contentLeft, 4, 100, 20).build());
+			addRenderableWidget(new SnowberryButton(contentLeft, 4, 100, 20,
+					Component.translatable("snowberry.button.classic_editor"), button -> openClassicEditor()));
+			addRenderableWidget(new SnowberryButton(contentLeft + contentWidth - 100, 4, 100, 20,
+					Component.translatable("snowberry.button.preset_info"), button -> openPresetInfo()));
 		}
 		panelX0 = contentLeft;
 		panelX1 = contentLeft + contentWidth;
-		panelY0 = 48;
+		panelY0 = 34;
 		panelY1 = Math.max(panelY0 + 40, height - 34);
 
 		sidebarWidth = Math.min(120, Math.max(84, contentWidth / 3));
@@ -323,7 +327,7 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 
 		int buttonY = panelY0 + 4;
 		modeButton = addSidebarButton(modeButtonLabel(), buttonY, button -> toggleMouseMode());
-		buttonY += 21;
+		buttonY += 20;
 		BlockIconButton placementButton = new BlockIconButton(
 				sidebarX, buttonY, sidebarWidth, 18,
 				Identifier.tryParse(currentPlacementBlockId),
@@ -335,19 +339,25 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 				false);
 		addRenderableWidget(placementButton);
 		blockButton = placementButton;
-		buttonY += 21;
+		buttonY += 20;
+		recentRowY = -1;
+		List<Identifier> recentBlocks = recentPlacementBlocks();
+		if (!recentBlocks.isEmpty() && addRecentButtons(recentBlocks, buttonY)) {
+			recentRowY = buttonY;
+			buttonY += 20;
+		}
 		replaceButton = addSidebarButton(Component.translatable("snowberry.button.replace"),
 				buttonY, button -> openReplacePicker());
-		buttonY += 21;
+		buttonY += 20;
 		removeButton = addSidebarButton(Component.translatable("snowberry.button.remove"),
 				buttonY, button -> removeSelected());
-		buttonY += 21;
+		buttonY += 20;
 		anchorButton = addSidebarButton(Component.translatable("snowberry.button.set_anchor"),
 				buttonY, button -> setAnchorSelected());
-		buttonY += 21;
+		buttonY += 20;
 		undoButton = addSidebarButton(Component.translatable("snowberry.button.undo"),
 				buttonY, button -> undo());
-		buttonY += 21;
+		buttonY += 20;
 		redoButton = addSidebarButton(Component.translatable("snowberry.button.redo"),
 				buttonY, button -> redo());
 
@@ -355,19 +365,20 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		int resetWidth = 78;
 		int doneWidth = 62;
 		int bottomGap = 4;
-		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.reset_view"), button -> resetView())
-				.bounds(contentLeft, bottomY, resetWidth, 20).build());
+		addRenderableWidget(new SnowberryButton(contentLeft, bottomY, resetWidth, 20,
+				Component.translatable("snowberry.button.reset_view"), button -> resetView()));
 		layerButton = null;
 		if (!layerYs.isEmpty()) {
 			int available = contentWidth - resetWidth - doneWidth - bottomGap * 2;
 			int layerWidth = Math.min(140, Math.max(60, available));
 			int layerX = contentLeft + resetWidth + bottomGap + Math.max(0, (available - layerWidth) / 2);
-			layerButton = Button.builder(layerLabel(), button -> cycleLayer())
-					.bounds(layerX, bottomY, layerWidth, 20).build();
+			layerButton = new SnowberryButton(layerX, bottomY, layerWidth, 20,
+					layerLabel(), button -> cycleLayer());
 			addRenderableWidget(layerButton);
 		}
-		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.done"), button -> this.saveAndExit())
-				.bounds(contentLeft + contentWidth - doneWidth, bottomY, doneWidth, 20).build());
+		addRenderableWidget(new SnowberryButton(contentLeft + contentWidth - doneWidth, bottomY, doneWidth, 20,
+				Component.translatable("snowberry.button.done"), button -> this.saveAndExit(),
+				SnowberryButton.Style.PRIMARY));
 		refreshEditButtons();
 	}
 
@@ -380,13 +391,63 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 			final int y,
 			final Button.OnPress press,
 			final @Nullable Component tooltip) {
-		Button.Builder builder = Button.builder(label, press).bounds(sidebarX, y, sidebarWidth, 18);
-		if (tooltip != null) {
-			builder.tooltip(tooltip);
-		}
-		Button button = builder.build();
+		Button button = new SnowberryButton(sidebarX, y, sidebarWidth, 18, label, press,
+				SnowberryButton.Style.NORMAL, tooltip);
 		addRenderableWidget(button);
 		return button;
+	}
+
+	private List<Identifier> recentPlacementBlocks() {
+		List<Identifier> result = new ArrayList<>();
+		if (SnowberryClient.config == null || SnowberryClient.config.recentBlocks == null) {
+			return result;
+		}
+		Set<Identifier> seen = new HashSet<>();
+		for (String recent : SnowberryClient.config.recentBlocks) {
+			Identifier id = Identifier.tryParse(recent);
+			if (id != null && isPlaceableBlock(id) && seen.add(id)) {
+				result.add(id);
+			}
+		}
+		return result;
+	}
+
+	private boolean addRecentButtons(final List<Identifier> recentBlocks, final int rowY) {
+		Component label = Component.translatable("snowberry.preview.recent");
+		int labelWidth = font.width(label);
+		int buttonSize = 18;
+		int gap = 2;
+		int originX = sidebarX + labelWidth + 4;
+		int available = sidebarX + sidebarWidth - originX;
+		int count = Math.min(4, Math.min(recentBlocks.size(),
+				Math.max(0, (available + gap) / (buttonSize + gap))));
+		if (count <= 0) {
+			return false;
+		}
+		for (int i = 0; i < count; i++) {
+			Identifier blockId = recentBlocks.get(i);
+			Block block = BuiltInRegistries.BLOCK.getValue(blockId);
+			String name = block == null ? blockId.toString() : block.getName().getString();
+			int x = originX + i * (buttonSize + gap);
+			boolean selected = blockId.toString().equals(currentPlacementBlockId);
+			addRenderableWidget(new BlockQuickButton(x, rowY, buttonSize, blockId,
+					Component.translatable("snowberry.preview.recent_block", name),
+					name,
+					Component.literal(name + "\n" + blockId),
+					button -> selectRecentPlacementBlock(blockId),
+					selected));
+		}
+		return true;
+	}
+
+	private void selectRecentPlacementBlock(final Identifier blockId) {
+		if (!isPlaceableBlock(blockId)) {
+			return;
+		}
+		currentPlacementBlockId = blockId.toString();
+		SnowberryClient.rememberRecentBlock(currentPlacementBlockId);
+		ConfigManager.save(SnowberryClient.config);
+		this.rebuildWidgets();
 	}
 
 	private Component modeButtonLabel() {
@@ -421,19 +482,25 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 
 	@Override
 	public void extractRenderState(final GuiGraphicsExtractor graphics) {
-		graphics.fill(panelX0 - 2, panelY0 - 2, panelX1 + 2, panelY1 + 2, 0xFF2F3B48);
+		graphics.fill(panelX0 - 2, panelY0 - 2, panelX1 + 2, panelY1 + 2, SnowberryTheme.PANEL_BORDER);
 		graphics.fill(panelX0, panelY0, panelX1, panelY1, 0xFF0F141A);
 		graphics.fill(sidebarX - 3, panelY0 + 2, sidebarX - 2, panelY1 - 2, 0xFF2A333D);
+		if (recentRowY >= 0) {
+			graphics.text(font, Component.translatable("snowberry.preview.recent"), sidebarX,
+					recentRowY + (18 - font.lineHeight) / 2, SnowberryTheme.TEXT_SECONDARY);
+		}
 
-		graphics.centeredText(font, title, width / 2, 8, 0xFFFFFFFF);
+		int titleMaxWidth = contentWidth - (session != null ? 220 : 0);
+		String headerTitle = SnowberryTheme.trimToWidth(font, headerTitle().getString(),
+				Math.max(40, titleMaxWidth));
+		graphics.centeredText(font, Component.literal(headerTitle), width / 2, 8, SnowberryTheme.TEXT_PRIMARY);
 		MutableComponent info = Component.empty()
 				.append(Component.translatable("snowberry.preview.info", blocks.size(), sizeX, sizeY, sizeZ));
 		if (anchor != null) {
 			info.append(Component.translatable("snowberry.preview.anchor_info",
 					anchor.getX(), anchor.getY(), anchor.getZ()));
 		}
-		graphics.centeredText(font, info, width / 2, 22, 0xFFAAAAAA);
-		graphics.centeredText(font, hintText(), width / 2, 34, 0xFFAAAAAA);
+		graphics.centeredText(font, info, width / 2, 22, SnowberryTheme.TEXT_SECONDARY);
 
 		super.extractRenderState(graphics);
 
@@ -448,23 +515,14 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 					(viewportX0 + viewportX1) / 2, (viewportY0 + viewportY1) / 2, 0xFFAAAAAA);
 		} else {
 			BlockPos visibleAnchor = anchorVisible() ? anchor : null;
+			int faceOverlayColor = ConfigManager.parseFaceOverlayColor(
+					SnowberryClient.config.settings.faceOverlayColor);
 			graphics.guiRenderState.addPicturesInPictureState(new BlockPreviewRenderState(
 					visibleBlocks(), viewSizeX, viewSizeY, viewSizeZ, visibleAnchor, selectedBlockPosForRender(),
-					groundGrid, hoveredFace, yaw, pitch, zoom,
+					groundGrid, hoveredFace, faceOverlayColor, yaw, pitch, zoom,
 					viewCenterX, viewCenterY, viewCenterZ, panX, panY, panZ,
 					viewportX0, viewportY0, viewportX1, viewportY1, null));
 		}
-	}
-
-	private Component hintText() {
-		if (mouseMode == MouseMode.PLACE) {
-			return Component.translatable("snowberry.preview.hint_place");
-		}
-		if (hasSelection()) {
-			SnowberryConfig.Entry entry = working.entries.get(selectedEntryIndex);
-			return Component.translatable("snowberry.preview.hint_selected", entry.x, entry.y, entry.z);
-		}
-		return Component.translatable("snowberry.preview.hint");
 	}
 
 	@Override
@@ -1002,6 +1060,18 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		this.minecraft.gui.setScreen(new PresetEditorScreen(session, 0, null, selection));
 	}
 
+	private void openPresetInfo() {
+		if (session == null) {
+			return;
+		}
+		this.minecraft.gui.setScreen(new PresetInfoScreen(this, session));
+	}
+
+	private Component headerTitle() {
+		String name = working.name == null ? "" : working.name.trim();
+		return name.isEmpty() ? Component.translatable("snowberry.preview.title") : Component.literal(name);
+	}
+
 	private void cycleLayer() {
 		if (layerYs.isEmpty()) {
 			selectedY = null;
@@ -1091,38 +1161,36 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 	}
 
 	private void loadViewState() {
-		SnowberryConfig.PreviewView view = working.id == null || SnowberryClient.config == null
-				? null
-				: SnowberryClient.config.previewViews.get(working.id);
+		PreviewViewState view = PreviewViewStore.get(working.id);
 		if (view != null) {
-			if (Float.isFinite(view.yaw)) {
-				yaw = normalize(view.yaw);
+			if (Float.isFinite(view.yaw())) {
+				yaw = normalize(view.yaw());
 			}
-			if (Float.isFinite(view.pitch)) {
-				pitch = Math.max(-80.0F, Math.min(80.0F, view.pitch));
+			if (Float.isFinite(view.pitch())) {
+				pitch = Math.max(-80.0F, Math.min(80.0F, view.pitch()));
 			}
-			if (Float.isFinite(view.zoom)) {
-				zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, view.zoom));
+			if (Float.isFinite(view.zoom())) {
+				zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, view.zoom()));
 			}
-			if (Float.isFinite(view.panX)) {
-				panX = view.panX;
+			if (Float.isFinite(view.panX())) {
+				panX = view.panX();
 			}
-			if (Float.isFinite(view.panY)) {
-				panY = view.panY;
+			if (Float.isFinite(view.panY())) {
+				panY = view.panY();
 			}
-			if (Float.isFinite(view.panZ)) {
-				panZ = view.panZ;
+			if (Float.isFinite(view.panZ())) {
+				panZ = view.panZ();
 			}
-			if (view.viewSizeX > 0 && view.viewSizeY > 0 && view.viewSizeZ > 0
-					&& Float.isFinite(view.viewCenterX)
-					&& Float.isFinite(view.viewCenterY)
-					&& Float.isFinite(view.viewCenterZ)) {
-				viewCenterX = view.viewCenterX;
-				viewCenterY = view.viewCenterY;
-				viewCenterZ = view.viewCenterZ;
-				viewSizeX = view.viewSizeX;
-				viewSizeY = view.viewSizeY;
-				viewSizeZ = view.viewSizeZ;
+			if (view.viewSizeX() > 0 && view.viewSizeY() > 0 && view.viewSizeZ() > 0
+					&& Float.isFinite(view.viewCenterX())
+					&& Float.isFinite(view.viewCenterY())
+					&& Float.isFinite(view.viewCenterZ())) {
+				viewCenterX = view.viewCenterX();
+				viewCenterY = view.viewCenterY();
+				viewCenterZ = view.viewCenterZ();
+				viewSizeX = view.viewSizeX();
+				viewSizeY = view.viewSizeY();
+				viewSizeZ = view.viewSizeZ();
 				return;
 			}
 		}
@@ -1130,27 +1198,13 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 	}
 
 	private void saveViewState() {
-		if (SnowberryClient.config == null || working.id == null || working.id.isBlank()) {
+		if (working.id == null || working.id.isBlank()) {
 			return;
 		}
-		if (SnowberryClient.config.previewViews == null) {
-			SnowberryClient.config.previewViews = new LinkedHashMap<>();
-		}
-		SnowberryConfig.PreviewView view = new SnowberryConfig.PreviewView();
-		view.yaw = yaw;
-		view.pitch = pitch;
-		view.zoom = zoom;
-		view.panX = panX;
-		view.panY = panY;
-		view.panZ = panZ;
-		view.viewCenterX = viewCenterX;
-		view.viewCenterY = viewCenterY;
-		view.viewCenterZ = viewCenterZ;
-		view.viewSizeX = viewSizeX;
-		view.viewSizeY = viewSizeY;
-		view.viewSizeZ = viewSizeZ;
-		SnowberryClient.config.previewViews.put(working.id, view);
-		ConfigManager.save(SnowberryClient.config);
+		PreviewViewStore.put(working.id, new PreviewViewState(
+				yaw, pitch, zoom, panX, panY, panZ,
+				viewCenterX, viewCenterY, viewCenterZ,
+				viewSizeX, viewSizeY, viewSizeZ));
 	}
 
 	private void captureViewReference() {

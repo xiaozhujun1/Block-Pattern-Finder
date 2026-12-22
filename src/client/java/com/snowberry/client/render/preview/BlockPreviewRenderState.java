@@ -21,6 +21,7 @@ public record BlockPreviewRenderState(
 		@Nullable BlockPos selected,
 		@Nullable PreviewGroundGrid groundGrid,
 		@Nullable PreviewFaceOverlay faceOverlay,
+		int faceOverlayColor,
 		float yaw,
 		float pitch,
 		float zoom,
@@ -52,6 +53,7 @@ public record BlockPreviewRenderState(
 			final @Nullable BlockPos selected,
 			final @Nullable PreviewGroundGrid groundGrid,
 			final @Nullable PreviewFaceOverlay faceOverlay,
+			final int faceOverlayColor,
 			final float yaw,
 			final float pitch,
 			final float zoom,
@@ -66,7 +68,8 @@ public record BlockPreviewRenderState(
 			final int x1,
 			final int y1,
 			final @Nullable ScreenRectangle scissorArea) {
-		this(blocks, sizeX, sizeY, sizeZ, anchor, selected, groundGrid, faceOverlay, yaw, pitch, zoom,
+		this(blocks, sizeX, sizeY, sizeZ, anchor, selected, groundGrid, faceOverlay, faceOverlayColor,
+				yaw, pitch, zoom,
 				centerX, centerY, centerZ, panX, panY, panZ, x0, y0, x1, y1, scissorArea,
 				PictureInPictureRenderState.getBounds(x0, y0, x1, y1, scissorArea));
 	}

@@ -20,7 +20,8 @@ through walls.
 - The preset list can be searched live by name, id or block id; each row shows entry count,
   match count and truncation state, and supports enable/disable, edit, copy and delete.
 - Entries can pick a block through a searchable block picker that shows localized names,
-  namespaces and recently used blocks, instead of typing ids by hand.
+  namespaces and recently used blocks, instead of typing ids by hand. The picker uses a scrollable
+  icon grid (mouse wheel or scrollbar) instead of pages.
 - The block picker can also enter **Pick in world**: aim at any block and press the confirm key
   (default `H`) to write that block into the entry; `Esc` cancels.
 - **Select region** lets you pick two block corners with the crosshair. All non-air blocks in the
@@ -42,10 +43,16 @@ through walls.
   overlays show the placement target. The **Layer** button cycles between all layers and each
   individual Y layer. Selected blocks are outlined in cyan and the configured anchor entry in white.
   The camera stays fixed while blocks are placed or edited; **Reset view** refits it to the current
-  pattern. Each preset remembers its last camera angle, zoom, pan and framing across reopenings and
-  Classic Editor switches. In the 3D editor, **Done** validates and saves the current preset immediately; **Esc** with
+  pattern. Each preset remembers its last camera angle, zoom, pan and framing for the current game
+  session across reopenings and Classic Editor switches; this camera state is not written to the
+  config. In the 3D editor, **Done** validates and saves the current preset immediately; **Esc** with
   unsaved changes prompts to **Save**, **Discard** or **Cancel**. The Classic Editor's **Save** saves,
-  while **Cancel/Esc** uses the same unsaved-changes prompt.
+  while **Cancel/Esc** uses the same unsaved-changes prompt. The sidebar shows the four most recent
+  placement blocks for one-click selection, and the top control-hint line is no longer drawn.
+  **Preset Info** opens a dialog for editing the preset name and bounding-box color directly in
+  3D; the preset name is displayed in the editor header.
+  The preset list, block picker, 3D editor and Classic Editor use the same dark card theme with gold
+  accents.
   `Delete`/`Backspace`, `Ctrl+Z`, `Ctrl+Y` and `Ctrl+Shift+Z` work as editing shortcuts.
 
 ## Usage
@@ -53,10 +60,11 @@ through walls.
 1. Press `B` in game (or click the key binding in the controls menu).
 2. Search the preset list by name/id/block id, or click **New preset**. Both **Edit** and **New preset**
    open the 3D editor first.
-3. In the 3D editor click **Classic Editor** to edit the id, name, color and entries. Each entry has:
+3. In the 3D editor click **Classic Editor** to edit the id, name, color and entries, or use
+   **Preset Info** to edit only the name and bounding-box color without leaving 3D. Each entry has:
    - `X`, `Y`, `Z`: its offset within the pattern;
    - `block`: a block id such as `minecraft:obsidian`.
-   Use **Pick** to choose a block from the searchable icon-grid block picker (recently used blocks are shown first),
+   Use **Pick** to choose a block from the searchable, scrollable icon-grid block picker (recently used blocks are shown first),
    or click **Pick in world** in that picker and press the confirm key (default `H`) while aiming at a block.
 4. **Anchor** selects the entry used when several entries tie for rarity; the scanner
    automatically picks the rarest entry block present in a sample of loaded sections.
@@ -65,7 +73,7 @@ through walls.
    must be present at the translated positions.
    The highlighted box is the smallest axis-aligned box containing the matched entries.
 6. Use **Settings** to toggle scanning/through-wall drawing and tune the scan budget,
-   result cap, render range and line width. The HUD can also be toggled here.
+   result cap, render range, line width and 3D face-overlay color. The HUD can also be toggled here.
 7. Each preset row also offers **Copy** (creates a unique `<id>_copy` duplicate) and **Delete**.
 8. Click **Select region** in the editor, aim at two corners of the desired box and press the
    confirm key (default `H`) at each corner. The editor replaces the current entries with the
@@ -78,8 +86,10 @@ through walls.
     a block to select it (cyan outline), then use **Replace**, **Remove** or **Anchor**. Switch to
     **Mode: Place** to right-click place the block shown on the sidebar's block tile (icon + short
     name); left-click deletes the hovered block. Block faces and ground cells show translucent
-    placement overlays. Clicking the block tile opens the icon-grid picker once and the chosen block
-    is reused for subsequent placements. **Undo**/**Redo** restore preview edits (also `Ctrl+Z`/`Ctrl+Y`), and
+    placement overlays. Clicking the block tile opens the scrolling icon-grid picker once and the
+    chosen block is reused for subsequent placements. The **Recent** row above **Replace** selects
+    one of the four most recent blocks directly. **Preset Info** edits the preset name and
+    bounding-box color. **Undo**/**Redo** restore preview edits (also `Ctrl+Z`/`Ctrl+Y`), and
     `Delete`/`Backspace` removes the selected entry. Use **Layer** to cycle All → each Y → All.
     **Done** validates and saves the preset immediately; pressing **Esc** with unsaved changes
     prompts to Save, Discard or Cancel. The Classic Editor's **Cancel/Esc** uses the same prompt.
@@ -102,7 +112,8 @@ The file is created on first launch at `config/snowberry.json`. Presets are glob
     "scanBudgetMs": 2.0,
     "maxMatchesPerPreset": 256,
     "renderRange": 256.0,
-    "lineWidth": 2.0
+    "lineWidth": 2.0,
+    "faceOverlayColor": "#55FF99"
   },
   "presets": [
     {
@@ -129,13 +140,18 @@ Notes:
   is marked with `*` in the preset list. The flag resets on the next full rescan.
 - `renderRange` hides boxes whose center is farther than this many blocks from the camera (16–2048).
 - `lineWidth` is the stroke width of the box (1–10).
+- `faceOverlayColor` is the 3D editor's placeable face/ground overlay color. `#RRGGBB` uses the
+  default 50% overlay alpha; `#AARRGGBB` can override alpha. Blocked/occupied targets remain red.
 - `throughWalls` toggles always-on-top box drawing; `showHud` toggles the top-left HUD.
 - Colors are `#RRGGBB` or `#AARRGGBB`.
+- Each preset's `color` is its bounding-box color and can be edited from the 3D **Preset Info**
+  dialog or the Classic Editor.
 - A preset needs at least one non-air block. If the chosen anchor entry is air, the first
   non-air entry is used as the scan anchor automatically.
 - Patterns only match when every required position is in a loaded chunk; matches near
   still-loading chunk borders appear once those chunks are loaded.
-- The GUI stores the most recently picked block ids in `recentBlocks` for the block picker.
+- The GUI stores the most recently picked block ids in `recentBlocks`; the picker lists them first
+  and the 3D editor's **Recent** row shows up to four for direct placement selection.
 - Hiding a match only suppresses its box and its HUD count; the match stays in the result list.
   Hidden flags are cleared by a full rescan (config reload, level change, or Search again).
 - The 3D and Classic editors are two views of one edit session and share the same working copy;
@@ -146,10 +162,14 @@ Notes:
   last visible entry for that coordinate is edited from the 3D view.
 - The preview uses perspective projection and no longer draws a bounding-box wireframe; the selected
   block and configured anchor entry are outlined.
-- The 3D editor stores each preset's last camera angle, zoom, pan and framing reference in the
-  `previewViews` section of the config. Reopening the same preset restores that view even after
-  blocks were added, removed or replaced; editing blocks in the open preview does not recenter or
-  auto-zoom the view. **Reset view** refits and resets the camera to the current pattern.
+- The 3D editor keeps each preset's last camera angle, zoom, pan and framing reference in memory for
+  the current game session; it is not written to `snowberry.json` and is cleared when the game
+  exits. Reopening the same preset restores that view even after blocks were added, removed or
+  replaced; editing blocks in the open preview does not recenter or auto-zoom the view.
+  **Reset view** refits and resets the camera to the current pattern.
+- The preset list, picker and editor buttons use the Snowberry dark card theme (rounded cards, gold
+  primary buttons and the current-block card). The picker grid has five columns and scrolls
+  vertically with mouse wheel or scrollbar dragging; it no longer uses pagination.
 - The anchor outline follows the preset's configured anchor entry; the scanner may automatically
   choose a different anchor at runtime.
 - In **Mode: Place** the ground grid sits at the current Y layer, or at the base layer when no layer
@@ -194,7 +214,9 @@ highlight path, truncation reporting, preset search/copy, the block picker and r
 tracking, in-world block picking, two-corner region capture, the result list (pagination,
 hide/show, coordinate copy, clear/pause/resume), the HUD, the default 3D editor entry,
 the Classic Editor button and shared session, unsaved-changes prompts (Save, Discard, Cancel),
-3D Done direct-save behavior, the block icon tile and icon-grid picker,
+3D Done direct-save behavior, the block icon tile and icon-grid picker, the scrollable picker grid,
+the 3D recent-block strip, the Preset Info name/color dialog, the face-overlay color setting,
+the dark preset-list/picker/editor button theme,
 block-model perspective rendering with correct rotation direction and zoom, layer slicing, the
 anchor outline, 3D ray picking, replacing/adding/removing blocks, anchor selection,
 undo/redo (including keyboard shortcuts), right-drag panning, select/place mode switching,

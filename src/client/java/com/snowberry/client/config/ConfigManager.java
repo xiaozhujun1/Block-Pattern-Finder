@@ -8,10 +8,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Objects;
-import java.util.Set;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -27,6 +25,7 @@ public final class ConfigManager {
 	private static final int DEFAULT_MAX_MATCHES = 256;
 	private static final double DEFAULT_RENDER_RANGE = 256.0;
 	private static final double DEFAULT_LINE_WIDTH = 2.0;
+	private static final String DEFAULT_FACE_OVERLAY_COLOR = "#55FF99";
 	private static final int RECENT_BLOCK_LIMIT = 16;
 
 	private ConfigManager() {
@@ -100,6 +99,44 @@ public final class ConfigManager {
 		return fallback;
 	}
 
+	public static boolean isValidColor(final String value) {
+		if (value == null) {
+			return false;
+		}
+		String text = value.trim();
+		if (text.startsWith("#")) {
+			text = text.substring(1);
+		}
+		if (text.length() != 6 && text.length() != 8) {
+			return false;
+		}
+		try {
+			Long.parseLong(text, 16);
+			return true;
+		} catch (NumberFormatException e) {
+			return false;
+		}
+	}
+
+	/**
+	 * Converts the configured face overlay color to ARGB. Six-digit colors use
+	 * the editor's default translucent alpha; eight-digit colors keep their alpha.
+	 */
+	public static int parseFaceOverlayColor(final String value) {
+		if (!isValidColor(value)) {
+			return 0x7F55FF99;
+		}
+		String text = value.trim();
+		if (text.startsWith("#")) {
+			text = text.substring(1);
+		}
+		int parsed = parseColor(value, 0x55FF99);
+		if (text.length() == 8) {
+			return parsed;
+		}
+		return 0x7F000000 | (parsed & 0xFFFFFF);
+	}
+
 	private static void sanitize(SnowberryConfig config) {
 		config.schemaVersion = SnowberryConfig.CURRENT_SCHEMA_VERSION;
 		if (config.settings == null) {
@@ -110,6 +147,9 @@ public final class ConfigManager {
 		settings.maxMatchesPerPreset = clamp(settings.maxMatchesPerPreset, 1, 10000, DEFAULT_MAX_MATCHES);
 		settings.renderRange = clamp(settings.renderRange, 16.0, 2048.0, DEFAULT_RENDER_RANGE);
 		settings.lineWidth = clamp(settings.lineWidth, 1.0, 10.0, DEFAULT_LINE_WIDTH);
+		settings.faceOverlayColor = isValidColor(settings.faceOverlayColor)
+				? settings.faceOverlayColor.trim()
+				: DEFAULT_FACE_OVERLAY_COLOR;
 
 		if (config.presets == null) {
 			config.presets = new java.util.ArrayList<>();
@@ -126,34 +166,6 @@ public final class ConfigManager {
 			if (preset.color == null || preset.color.isBlank()) {
 				preset.color = "#FFD24A";
 			}
-		}
-
-		if (config.previewViews == null) {
-			config.previewViews = new java.util.LinkedHashMap<>();
-		}
-		Set<String> presetIds = new HashSet<>();
-		for (SnowberryConfig.Preset preset : config.presets) {
-			if (preset.id != null) {
-				presetIds.add(preset.id);
-			}
-		}
-		config.previewViews.entrySet().removeIf(entry -> entry.getKey() == null
-				|| entry.getKey().isBlank()
-				|| entry.getValue() == null
-				|| !presetIds.contains(entry.getKey()));
-		for (SnowberryConfig.PreviewView view : config.previewViews.values()) {
-			view.yaw = (float) clamp(view.yaw, 0.0, 360.0, 35.0);
-			view.pitch = (float) clamp(view.pitch, -80.0, 80.0, 25.0);
-			view.zoom = (float) clamp(view.zoom, 0.4, 3.0, 1.0);
-			view.panX = finite(view.panX, 0.0F);
-			view.panY = finite(view.panY, 0.0F);
-			view.panZ = finite(view.panZ, 0.0F);
-			view.viewCenterX = finite(view.viewCenterX, 0.0F);
-			view.viewCenterY = finite(view.viewCenterY, 0.0F);
-			view.viewCenterZ = finite(view.viewCenterZ, 0.0F);
-			view.viewSizeX = Math.max(0, view.viewSizeX);
-			view.viewSizeY = Math.max(0, view.viewSizeY);
-			view.viewSizeZ = Math.max(0, view.viewSizeZ);
 		}
 
 		if (config.recentBlocks == null) {
@@ -180,10 +192,6 @@ public final class ConfigManager {
 			return fallback;
 		}
 		return value;
-	}
-
-	private static float finite(final float value, final float fallback) {
-		return Float.isFinite(value) ? value : fallback;
 	}
 
 	private static void backupBrokenFile(Path path) {

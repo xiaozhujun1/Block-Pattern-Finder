@@ -2,6 +2,11 @@
 
 基于 [M4 的编辑器入口与提示流程](M4-editor-default-and-unsaved.md)。
 
+> M7 已把选择器、3D 编辑器按钮和 Classic Editor 按钮改为统一的深色卡片主题；
+> 图标网格、分页和选择行为保持不变。见
+> [M7-picker-and-editor-theme.md](M7-picker-and-editor-theme.md)。
+> M8 进一步把分页网格替换为可滚动网格，并在 3D 编辑器中加入最近方块快捷栏。
+
 ## 本轮完成内容
 
 ### 1. 方块图标来源

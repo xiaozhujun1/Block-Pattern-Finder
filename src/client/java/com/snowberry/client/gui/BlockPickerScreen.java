@@ -13,8 +13,8 @@ import com.snowberry.client.SnowberryClient;
 import com.snowberry.client.config.ConfigManager;
 import com.snowberry.client.config.SnowberryConfig;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -27,6 +27,9 @@ public final class BlockPickerScreen extends Screen {
 	private static final int TILE_WIDTH = 68;
 	private static final int TILE_HEIGHT = 44;
 	private static final int TILE_GAP = 6;
+	private static final int SEARCH_Y = 20;
+	private static final int SEARCH_HEIGHT = 19;
+	private static final int SEARCH_TEXT_OFFSET = 24;
 
 	private final int presetIndex;
 	private final SnowberryConfig.Preset working;
@@ -37,10 +40,19 @@ public final class BlockPickerScreen extends Screen {
 	private final List<BlockChoice> allChoices = new ArrayList<>();
 	private final Map<Identifier, BlockChoice> choiceById = new HashMap<>();
 	private final List<BlockChoice> visibleChoices = new ArrayList<>();
-	private int page;
-	private int pages = 1;
+	private int scrollRow;
+	private int columns = 5;
+	private int visibleRows = 3;
+	private int totalRows;
+	private int maxScrollRow;
+	private boolean draggingScrollbar;
+	private double scrollbarGrabOffset;
 	private int contentLeft;
 	private int contentWidth;
+	private int panelX0;
+	private int panelY0;
+	private int panelX1;
+	private int panelY1;
 	private String query = "";
 	private boolean searchDirty;
 	private EditBox searchBox;
@@ -114,19 +126,30 @@ public final class BlockPickerScreen extends Screen {
 	protected void init() {
 		contentWidth = Math.min(380, Math.max(240, width - 24));
 		contentLeft = (width - contentWidth) / 2;
+		int horizontalPadding = Math.min(12, Math.max(0,
+				Math.min(contentLeft, width - (contentLeft + contentWidth))));
+		panelX0 = contentLeft - horizontalPadding;
+		panelX1 = contentLeft + contentWidth + horizontalPadding;
+		panelY0 = 4;
+		panelY1 = height - 4;
 		visibleChoices.clear();
 		visibleChoices.addAll(buildVisibleChoices());
-		int columns = Math.max(3, Math.min(5, (contentWidth + TILE_GAP) / (TILE_WIDTH + TILE_GAP)));
-		int rowsPerPage = Math.max(1,
+		columns = Math.max(3, Math.min(5, (contentWidth + TILE_GAP) / (TILE_WIDTH + TILE_GAP)));
+		visibleRows = Math.max(1,
 				(height - GRID_START_Y - 32 + TILE_GAP) / (TILE_HEIGHT + TILE_GAP));
-		int itemsPerPage = columns * rowsPerPage;
-		pages = Math.max(1, (visibleChoices.size() + itemsPerPage - 1) / itemsPerPage);
-		page = Math.max(0, Math.min(page, pages - 1));
+		totalRows = visibleChoices.isEmpty() ? 0
+				: (visibleChoices.size() + columns - 1) / columns;
+		maxScrollRow = Math.max(0, totalRows - visibleRows);
+		scrollRow = Math.max(0, Math.min(scrollRow, maxScrollRow));
 
-		searchBox = new EditBox(font, contentLeft, 22, contentWidth, 18, Component.empty());
+		searchBox = new EditBox(font, contentLeft + SEARCH_TEXT_OFFSET, SEARCH_Y + 5,
+				Math.max(1, contentWidth - SEARCH_TEXT_OFFSET - 8), 13, Component.empty());
+		searchBox.setBordered(false);
+		searchBox.setTextColor(SnowberryTheme.TEXT_PRIMARY);
+		searchBox.setTextColorUneditable(SnowberryTheme.TEXT_SECONDARY);
+		searchBox.setTextShadow(false);
 		searchBox.setMaxLength(128);
 		searchBox.setValue(query);
-		searchBox.setHint(Component.translatable("snowberry.picker.search_hint"));
 		searchBox.setResponder(value -> {
 			if (!value.equals(this.query)) {
 				this.query = value;
@@ -138,9 +161,9 @@ public final class BlockPickerScreen extends Screen {
 		int gridWidth = columns * TILE_WIDTH + (columns - 1) * TILE_GAP;
 		int gridLeft = contentLeft + (contentWidth - gridWidth) / 2;
 		Identifier currentBlock = currentBlockId();
-		for (int rowIndex = 0; rowIndex < rowsPerPage; rowIndex++) {
+		for (int rowIndex = 0; rowIndex < visibleRows; rowIndex++) {
 			for (int column = 0; column < columns; column++) {
-				int itemIndex = page * itemsPerPage + rowIndex * columns + column;
+				int itemIndex = (scrollRow + rowIndex) * columns + column;
 				if (itemIndex >= visibleChoices.size()) {
 					break;
 				}
@@ -163,20 +186,14 @@ public final class BlockPickerScreen extends Screen {
 		int buttonY = height - 28;
 		int cancelWidth = 70;
 		int worldWidth = previewTarget == null ? Math.min(92, Math.max(60, contentWidth - 200)) : 0;
-		int pageWidth = Math.min(60, Math.max(40, (contentWidth - worldWidth - cancelWidth - 12) / 2));
-		if (pages > 1) {
-			addRenderableWidget(Button.builder(Component.translatable("snowberry.button.prev"), button -> changePage(page - 1))
-					.bounds(contentLeft, buttonY, pageWidth, 20).build());
-			addRenderableWidget(Button.builder(Component.translatable("snowberry.button.next"), button -> changePage(page + 1))
-					.bounds(contentLeft + pageWidth + 4, buttonY, pageWidth, 20).build());
-		}
 		if (previewTarget == null) {
 			int worldX = contentLeft + contentWidth - cancelWidth - 6 - worldWidth;
-			addRenderableWidget(Button.builder(Component.translatable("snowberry.button.pick_world"), button -> startWorldPick())
-					.bounds(worldX, buttonY, worldWidth, 20).build());
+			addRenderableWidget(new SnowberryButton(worldX, buttonY, worldWidth, 20,
+					Component.translatable("snowberry.button.pick_world"), button -> startWorldPick(),
+					SnowberryButton.Style.PRIMARY));
 		}
-		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.cancel"), button -> this.onClose())
-				.bounds(contentLeft + contentWidth - cancelWidth, buttonY, cancelWidth, 20).build());
+		addRenderableWidget(new SnowberryButton(contentLeft + contentWidth - cancelWidth, buttonY, cancelWidth, 20,
+				Component.translatable("snowberry.button.cancel"), button -> this.onClose()));
 		setInitialFocus(searchBox);
 	}
 
@@ -185,29 +202,63 @@ public final class BlockPickerScreen extends Screen {
 		super.tick();
 		if (searchDirty) {
 			searchDirty = false;
-			page = 0;
+			scrollRow = 0;
 			this.rebuildWidgets();
 		}
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics) {
+	public void extractBackground(final GuiGraphicsExtractor graphics) {
+		super.extractBackground(graphics);
+		graphics.fill(0, 0, width, height, 0x99070B10);
+	}
+
+	@Override
+	public void extractRenderState(final GuiGraphicsExtractor graphics) {
+		SnowberryTheme.shadowedPanel(graphics, panelX0, panelY0, panelX1 - panelX0, panelY1 - panelY0,
+				8, SnowberryTheme.PANEL_BG, SnowberryTheme.PANEL_BORDER);
+		drawSearchField(graphics);
+		drawHeader(graphics);
 		super.extractRenderState(graphics);
-		graphics.centeredText(font, title, width / 2, 8, 0xFFFFFFFF);
-		Component pageText = Component.translatable("snowberry.screen.page", page + 1, pages);
-		graphics.text(font, pageText, width - font.width(pageText) - 8, 8, 0xFFAAAAAA);
-		graphics.text(font, Component.translatable("snowberry.picker.info", visibleChoices.size()), contentLeft, 45, 0xFFAAAAAA);
-		Identifier current = currentBlockId();
-		if (current != null) {
-			String name = blockName(current);
-			Component currentText = Component.translatable("snowberry.picker.current", name);
-			int textX = width - font.width(currentText) - 8;
-			BlockIconRenderer.draw(graphics, font, current, textX - 20, 41, 16, name);
-			graphics.text(font, currentText, textX, 45, 0xFFAAAAAA);
-		}
+		drawScrollbar(graphics);
 		if (visibleChoices.isEmpty()) {
 			graphics.centeredText(font, Component.translatable("snowberry.picker.empty"),
-					width / 2, (GRID_START_Y + height - 34) / 2, 0xFFCCCCCC);
+					width / 2, (GRID_START_Y + height - 34) / 2, SnowberryTheme.TEXT_SECONDARY);
+		}
+	}
+
+	private void drawSearchField(final GuiGraphicsExtractor graphics) {
+		boolean focused = searchBox != null && searchBox.isFocused();
+		String hint = searchBox != null && searchBox.getValue().isEmpty()
+				? Component.translatable("snowberry.picker.search_hint").getString() : null;
+		SnowberryTheme.drawSearchField(graphics, font, contentLeft, SEARCH_Y, contentWidth,
+				SEARCH_HEIGHT, focused, hint);
+	}
+
+	private void drawHeader(final GuiGraphicsExtractor graphics) {
+		int contentRight = contentLeft + contentWidth;
+		graphics.centeredText(font, title, width / 2, 8, SnowberryTheme.TEXT_PRIMARY);
+
+		Identifier current = currentBlockId();
+		int infoMaxWidth = contentWidth;
+		if (current != null) {
+			String name = blockName(current);
+			int maxTextWidth = Math.max(40, contentWidth / 2 - 28);
+			String label = SnowberryTheme.trimToWidth(font,
+					Component.translatable("snowberry.picker.current", name).getString(), maxTextWidth);
+			int textWidth = font.width(label);
+			int iconX = contentRight - 8 - textWidth - 4 - 16;
+			int cardX = iconX - 7;
+			SnowberryTheme.roundedPanel(graphics, cardX, 40, contentRight - cardX, 18, 5,
+					SnowberryTheme.CARD_BG, SnowberryTheme.CARD_BORDER);
+			BlockIconRenderer.draw(graphics, font, current, iconX, 41, 16, name);
+			graphics.text(font, Component.literal(label), contentRight - 8 - textWidth, 45, SnowberryTheme.TEXT_PRIMARY);
+			infoMaxWidth = Math.max(0, cardX - contentLeft - 8);
+		}
+		if (infoMaxWidth > 0) {
+			String infoText = SnowberryTheme.trimToWidth(font,
+					Component.translatable("snowberry.picker.info", visibleChoices.size()).getString(), infoMaxWidth);
+			graphics.text(font, Component.literal(infoText), contentLeft, 45, SnowberryTheme.TEXT_SECONDARY);
 		}
 	}
 
@@ -254,9 +305,122 @@ public final class BlockPickerScreen extends Screen {
 				|| choice.name().toLowerCase(Locale.ROOT).contains(needle);
 	}
 
-	private void changePage(int newPage) {
-		page = Math.max(0, Math.min(newPage, pages - 1));
-		this.rebuildWidgets();
+	private int gridHeight() {
+		return visibleRows * TILE_HEIGHT + (visibleRows - 1) * TILE_GAP;
+	}
+
+	private int gridBottom() {
+		return GRID_START_Y + gridHeight();
+	}
+
+	private int scrollbarTrackX() {
+		return contentLeft + contentWidth - 5;
+	}
+
+	private int scrollbarThumbHeight() {
+		int trackHeight = gridHeight();
+		if (totalRows <= visibleRows || trackHeight <= 0) {
+			return 0;
+		}
+		return Math.max(18, Math.min(trackHeight, trackHeight * visibleRows / totalRows));
+	}
+
+	private int scrollbarThumbY() {
+		int thumbHeight = scrollbarThumbHeight();
+		int trackHeight = gridHeight();
+		if (maxScrollRow <= 0 || thumbHeight <= 0 || trackHeight <= thumbHeight) {
+			return GRID_START_Y;
+		}
+		return GRID_START_Y + (int) Math.round(
+				(double) (trackHeight - thumbHeight) * scrollRow / maxScrollRow);
+	}
+
+	private void drawScrollbar(final GuiGraphicsExtractor graphics) {
+		if (maxScrollRow <= 0) {
+			return;
+		}
+		int x = scrollbarTrackX();
+		int trackHeight = gridHeight();
+		int thumbHeight = scrollbarThumbHeight();
+		SnowberryTheme.roundedRect(graphics, x, GRID_START_Y, 5, trackHeight, 2, 0x6610151D);
+		SnowberryTheme.roundedRect(graphics, x, scrollbarThumbY(), 5, thumbHeight, 2,
+				draggingScrollbar ? SnowberryTheme.ACCENT : SnowberryTheme.CARD_HOVER_BORDER);
+	}
+
+	private boolean isOverScrollbar(final double x, final double y) {
+		if (maxScrollRow <= 0) {
+			return false;
+		}
+		int trackX = scrollbarTrackX();
+		return x >= trackX - 2 && x <= trackX + 7
+				&& y >= GRID_START_Y && y <= gridBottom();
+	}
+
+	private void setScrollRowFromThumb(final double thumbY) {
+		int trackHeight = gridHeight();
+		int thumbHeight = scrollbarThumbHeight();
+		int usable = trackHeight - thumbHeight;
+		if (usable <= 0 || maxScrollRow <= 0) {
+			scrollRow = 0;
+			return;
+		}
+		int newRow = (int) Math.round(
+				(thumbY - GRID_START_Y) / usable * maxScrollRow);
+		newRow = Math.max(0, Math.min(maxScrollRow, newRow));
+		if (newRow != scrollRow) {
+			scrollRow = newRow;
+			this.rebuildWidgets();
+		}
+	}
+
+	@Override
+	public boolean mouseClicked(final MouseButtonEvent event, final boolean doubleClick) {
+		if (event.isLeftMouse() && isOverScrollbar(event.x(), event.y())) {
+			int thumbY = scrollbarThumbY();
+			int thumbHeight = scrollbarThumbHeight();
+			if (event.y() >= thumbY && event.y() < thumbY + thumbHeight) {
+				scrollbarGrabOffset = event.y() - thumbY;
+			} else {
+				scrollbarGrabOffset = thumbHeight / 2.0;
+				setScrollRowFromThumb(event.y() - scrollbarGrabOffset);
+			}
+			draggingScrollbar = true;
+			return true;
+		}
+		return super.mouseClicked(event, doubleClick);
+	}
+
+	@Override
+	public boolean mouseDragged(final MouseButtonEvent event, final double dx, final double dy) {
+		if (draggingScrollbar) {
+			setScrollRowFromThumb(event.y() - scrollbarGrabOffset);
+			return true;
+		}
+		return super.mouseDragged(event, dx, dy);
+	}
+
+	@Override
+	public boolean mouseReleased(final MouseButtonEvent event) {
+		if (draggingScrollbar) {
+			draggingScrollbar = false;
+			return true;
+		}
+		return super.mouseReleased(event);
+	}
+
+	@Override
+	public boolean mouseScrolled(final double x, final double y,
+			final double scrollX, final double scrollY) {
+		if (maxScrollRow > 0 && y >= GRID_START_Y && y <= gridBottom()) {
+			int direction = scrollY > 0.0 ? -1 : 1;
+			int newRow = Math.max(0, Math.min(maxScrollRow, scrollRow + direction));
+			if (newRow != scrollRow) {
+				scrollRow = newRow;
+				this.rebuildWidgets();
+			}
+			return true;
+		}
+		return super.mouseScrolled(x, y, scrollX, scrollY);
 	}
 
 	private void selectBlock(Identifier blockId) {

@@ -36,7 +36,6 @@ public final class BlockPreviewRenderer extends PictureInPictureRenderer<BlockPr
 	private static final int SELECTED_COLOR = 0xFF55FFFF;
 	private static final int GROUND_GRID_COLOR = 0xFF53606E;
 	private static final int GROUND_GRID_BORDER_COLOR = 0xFF8292A3;
-	private static final int PLACE_FACE_COLOR = 0x7F55FF99;
 	private static final int BLOCKED_FACE_COLOR = 0x7FFF5555;
 	private static final BlockDisplayContext DISPLAY_CONTEXT = BlockDisplayContext.create();
 	/**
@@ -148,14 +147,15 @@ public final class BlockPreviewRenderer extends PictureInPictureRenderer<BlockPr
 
 		PreviewFaceOverlay faceOverlay = state.faceOverlay();
 		if (faceOverlay != null) {
-			submitFaceOverlay(poseStack, submitNodeCollector, faceOverlay);
+			submitFaceOverlay(poseStack, submitNodeCollector, faceOverlay, state.faceOverlayColor());
 		}
 	}
 
 	private static void submitFaceOverlay(
 			final PoseStack poseStack,
 			final SubmitNodeCollector submitNodeCollector,
-			final PreviewFaceOverlay overlay) {
+			final PreviewFaceOverlay overlay,
+			final int faceOverlayColor) {
 		float x0 = overlay.x();
 		float x1 = overlay.x() + 1.0F;
 		float y0 = overlay.y();
@@ -189,7 +189,7 @@ public final class BlockPreviewRenderer extends PictureInPictureRenderer<BlockPr
 		final float fz0 = z0;
 		final float fz1 = z1;
 		submitNodeCollector.submitCustomGeometry(poseStack, RenderTypes.debugQuads(), (pose, buffer) -> {
-			int color = overlay.placeable() ? PLACE_FACE_COLOR : BLOCKED_FACE_COLOR;
+			int color = overlay.placeable() ? faceOverlayColor : BLOCKED_FACE_COLOR;
 			if (overlay.normalX() != 0) {
 				quadVertex(buffer, pose, fx0, fy0, fz0, color);
 				quadVertex(buffer, pose, fx0, fy0, fz1, color);

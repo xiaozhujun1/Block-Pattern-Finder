@@ -8,14 +8,18 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.snowberry.client.SnowberryClient;
+import com.snowberry.client.config.ConfigManager;
 import com.snowberry.client.config.SnowberryConfig;
 import com.snowberry.client.gui.BlockPickerScreen;
 import com.snowberry.client.gui.BlockIconButton;
 import com.snowberry.client.gui.BlockIconRenderer;
 import com.snowberry.client.gui.BlockPreviewScreen;
+import com.snowberry.client.gui.BlockQuickButton;
 import com.snowberry.client.gui.PresetEditSession;
 import com.snowberry.client.gui.PresetEditorScreen;
+import com.snowberry.client.gui.PresetInfoScreen;
 import com.snowberry.client.gui.PresetListScreen;
+import com.snowberry.client.gui.PreviewViewStore;
 import com.snowberry.client.gui.ResultListScreen;
 import com.snowberry.client.gui.SettingsScreen;
 import com.snowberry.client.gui.UnsavedChangesScreen;
@@ -26,6 +30,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
@@ -44,7 +49,7 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 		context.runOnClient(client -> {
 			SnowberryConfig config = SnowberryClient.config;
 			config.presets.clear();
-			config.previewViews.clear();
+			PreviewViewStore.clear();
 			SnowberryConfig.Preset preset = new SnowberryConfig.Preset();
 			preset.id = "gold_l";
 			preset.name = "Gold L";
@@ -67,6 +72,7 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 			config.settings.scanBudgetMs = 20.0;
 			config.settings.maxMatchesPerPreset = 256;
 			config.settings.renderRange = 512.0;
+			config.settings.faceOverlayColor = "#55FF99";
 			SnowberryClient.applyConfig();
 		});
 
@@ -212,8 +218,19 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 				}
 			});
 			context.takeScreenshot("snowberry_block_picker");
+			double[] pickerCenter = context.computeOnClient(SnowberryClientGameTest::screenCenterPhysical);
+			context.getInput().setCursorPos(pickerCenter[0], pickerCenter[1]);
+			context.waitTicks(1);
+			context.getInput().scroll(-1.0);
+			context.waitTicks(2);
+			if (context.computeOnClient(SnowberryClientGameTest::pickerScrollRow) <= 0) {
+				throw new AssertionError("Scrolling down should advance the block picker grid");
+			}
 			context.getInput().typeChars("gold_block");
 			context.waitTicks(2);
+			if (context.computeOnClient(SnowberryClientGameTest::pickerScrollRow) != 0) {
+				throw new AssertionError("Changing the picker query should reset scrolling");
+			}
 			context.takeScreenshot("snowberry_block_picker_search");
 			context.clickScreenButton("snowberry.button.cancel");
 			context.waitForScreen(PresetEditorScreen.class);
@@ -640,6 +657,8 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 			}
 			context.clickScreenButton("snowberry.button.redo");
 			context.waitFor(client -> editPreset.entries.size() == 1 && editPreset.anchorEntry == 0, 20);
+			clickRecentBlock(context, "minecraft:gold_block");
+			context.waitFor(client -> "minecraft:gold_block".equals(previewPlacementBlock(client)), 20);
 			context.clickScreenButton("snowberry.button.done");
 			context.waitForScreen(null);
 			if (context.computeOnClient(client -> returnedSelection.get()) != -1) {
@@ -821,6 +840,42 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 				throw new AssertionError("Discarding unsaved changes unexpectedly created a preset");
 			}
 
+			// Preset Info in 3D edits the display name and bounding-box color; Done saves both.
+			context.clickScreenButton("snowberry.button.new_preset");
+			context.waitForScreen(BlockPreviewScreen.class);
+			context.clickScreenButton("snowberry.button.preset_info");
+			context.waitForScreen(PresetInfoScreen.class);
+			setPresetInfoFields(context, "Signal Blue", "#3399FF");
+			context.waitTicks(1);
+			context.takeScreenshot("snowberry_preset_info");
+			context.clickScreenButton("snowberry.button.save");
+			context.waitForScreen(BlockPreviewScreen.class);
+			context.clickScreenButton("snowberry.button.done");
+			context.waitForScreen(PresetListScreen.class);
+			context.runOnClient(client -> {
+				SnowberryConfig.Preset saved = SnowberryClient.config.presets.get(
+						SnowberryClient.config.presets.size() - 1);
+				if (!"Signal Blue".equals(saved.name) || !"#3399FF".equals(saved.color)) {
+					throw new AssertionError("Preset Info did not save name/color: "
+							+ saved.name + ", " + saved.color);
+				}
+			});
+
+			// The face overlay color is saved from Settings and converted with the editor alpha.
+			context.clickScreenButton("snowberry.button.settings");
+			context.waitForScreen(SettingsScreen.class);
+			setSettingsFaceOverlayColor(context, "#33CCFF");
+			context.clickScreenButton("snowberry.button.save");
+			context.waitForScreen(PresetListScreen.class);
+			context.runOnClient(client -> {
+				if (!"#33CCFF".equals(SnowberryClient.config.settings.faceOverlayColor)) {
+					throw new AssertionError("Face overlay color was not saved");
+				}
+				if (ConfigManager.parseFaceOverlayColor("#33CCFF") != 0x7F33CCFF) {
+					throw new AssertionError("Face overlay color did not get the default alpha");
+				}
+			});
+
 			context.setScreen(() -> null);
 			context.waitForScreen(null);
 		}
@@ -916,6 +971,81 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 			}
 		}
 		return count;
+	}
+
+	private static double[] screenCenterPhysical(Minecraft client) {
+		Screen screen = client.gui.screen();
+		if (screen == null) {
+			throw new AssertionError("No screen open");
+		}
+		double scale = client.getWindow().getGuiScale();
+		return new double[] { screen.width * 0.5 * scale, screen.height * 0.5 * scale };
+	}
+
+	private static int pickerScrollRow(Minecraft client) {
+		Screen screen = client.gui.screen();
+		if (!(screen instanceof BlockPickerScreen)) {
+			throw new AssertionError("Block picker is not open");
+		}
+		try {
+			Field field = BlockPickerScreen.class.getDeclaredField("scrollRow");
+			field.setAccessible(true);
+			return field.getInt(screen);
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError("Unable to read picker scroll row", e);
+		}
+	}
+
+	private static void clickRecentBlock(ClientGameTestContext context, String blockId) {
+		context.runOnClient(client -> {
+			Screen screen = client.gui.screen();
+			if (!(screen instanceof BlockPreviewScreen)) {
+				throw new AssertionError("Preview screen is not open");
+			}
+			for (GuiEventListener child : screen.children()) {
+				if (child instanceof BlockQuickButton quick
+						&& quick.blockId().toString().equals(blockId)) {
+					quick.onPress(new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+					return;
+				}
+			}
+			throw new AssertionError("Could not find recent block button: " + blockId);
+		});
+	}
+
+	private static void setPresetInfoFields(ClientGameTestContext context, String name, String color) {
+		context.runOnClient(client -> {
+			Screen screen = client.gui.screen();
+			if (!(screen instanceof PresetInfoScreen)) {
+				throw new AssertionError("Preset info screen is not open");
+			}
+			try {
+				Field nameField = PresetInfoScreen.class.getDeclaredField("nameBox");
+				nameField.setAccessible(true);
+				((EditBox) nameField.get(screen)).setValue(name);
+				Field colorField = PresetInfoScreen.class.getDeclaredField("colorBox");
+				colorField.setAccessible(true);
+				((EditBox) colorField.get(screen)).setValue(color);
+			} catch (ReflectiveOperationException e) {
+				throw new AssertionError("Unable to write preset info fields", e);
+			}
+		});
+	}
+
+	private static void setSettingsFaceOverlayColor(ClientGameTestContext context, String color) {
+		context.runOnClient(client -> {
+			Screen screen = client.gui.screen();
+			if (!(screen instanceof SettingsScreen)) {
+				throw new AssertionError("Settings screen is not open");
+			}
+			try {
+				Field field = SettingsScreen.class.getDeclaredField("faceOverlayBox");
+				field.setAccessible(true);
+				((EditBox) field.get(screen)).setValue(color);
+			} catch (ReflectiveOperationException e) {
+				throw new AssertionError("Unable to write face overlay color", e);
+			}
+		});
 	}
 
 	private static float previewYaw(Minecraft client) {

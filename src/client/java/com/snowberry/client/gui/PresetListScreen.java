@@ -12,7 +12,6 @@ import com.snowberry.client.config.SnowberryConfig;
 import com.snowberry.client.search.Match;
 import com.snowberry.client.search.SearchManager;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -21,7 +20,9 @@ import net.minecraft.network.chat.Component;
 public final class PresetListScreen extends Screen {
 	private static final int ROW_HEIGHT = 30;
 	private static final int ROWS_START_Y = 58;
-	private static final int SEARCH_Y = 22;
+	private static final int SEARCH_Y = 20;
+	private static final int SEARCH_HEIGHT = 19;
+	private static final int SEARCH_TEXT_OFFSET = 24;
 	private static final int SMALL_BUTTON_WIDTH = 50;
 	private static final int BUTTON_GAP = 4;
 
@@ -33,6 +34,11 @@ public final class PresetListScreen extends Screen {
 	private int rowsPerPage;
 	private int pages = 1;
 	private int contentLeft;
+	private int contentWidth;
+	private int panelX0;
+	private int panelY0;
+	private int panelX1;
+	private int panelY1;
 
 	private record Row(int configIndex, SnowberryConfig.Preset preset, int rowY) {
 	}
@@ -56,8 +62,14 @@ public final class PresetListScreen extends Screen {
 		rows.clear();
 		List<SnowberryConfig.Preset> presets = SnowberryClient.config.presets;
 		int centerX = width / 2;
-		int contentWidth = Math.min(360, Math.max(240, width - 24));
+		contentWidth = Math.min(380, Math.max(240, width - 24));
 		contentLeft = (width - contentWidth) / 2;
+		int horizontalPadding = Math.min(12, Math.max(0,
+				Math.min(contentLeft, width - (contentLeft + contentWidth))));
+		panelX0 = contentLeft - horizontalPadding;
+		panelX1 = contentLeft + contentWidth + horizontalPadding;
+		panelY0 = 4;
+		panelY1 = height - 4;
 		int labelWidth = Math.max(60, contentWidth - SMALL_BUTTON_WIDTH * 3 - BUTTON_GAP * 3);
 		rowsPerPage = Math.max(1, (height - ROWS_START_Y - 60) / ROW_HEIGHT);
 
@@ -70,10 +82,14 @@ public final class PresetListScreen extends Screen {
 		pages = Math.max(1, (filtered.size() + rowsPerPage - 1) / rowsPerPage);
 		page = Math.max(0, Math.min(page, pages - 1));
 
-		searchBox = new EditBox(font, contentLeft, SEARCH_Y, contentWidth, 18, Component.empty());
+		searchBox = new EditBox(font, contentLeft + SEARCH_TEXT_OFFSET, SEARCH_Y + 5,
+				Math.max(1, contentWidth - SEARCH_TEXT_OFFSET - 8), 13, Component.empty());
+		searchBox.setBordered(false);
+		searchBox.setTextColor(SnowberryTheme.TEXT_PRIMARY);
+		searchBox.setTextColorUneditable(SnowberryTheme.TEXT_SECONDARY);
+		searchBox.setTextShadow(false);
 		searchBox.setMaxLength(80);
 		searchBox.setValue(searchQuery);
-		searchBox.setHint(Component.translatable("snowberry.screen.search_hint"));
 		searchBox.setResponder(value -> {
 			if (!value.equals(this.searchQuery)) {
 				this.searchQuery = value;
@@ -94,7 +110,7 @@ public final class PresetListScreen extends Screen {
 			int finalConfigIndex = configIndex;
 			rows.add(new Row(configIndex, preset, rowY));
 
-			addRenderableWidget(Button.builder(
+			addRenderableWidget(new SnowberryButton(contentLeft, rowY, labelWidth, 20,
 					Component.translatable(preset.enabled ? "snowberry.preset.on" : "snowberry.preset.off",
 							Component.literal(truncate(name, 18))),
 					button -> {
@@ -102,21 +118,22 @@ public final class PresetListScreen extends Screen {
 						ConfigManager.save(SnowberryClient.config);
 						SnowberryClient.applyConfig();
 						this.minecraft.gui.setScreen(new PresetListScreen(this.page, this.searchQuery));
-					}
-			).bounds(contentLeft, rowY, labelWidth, 20).build());
+					}));
 
 			int buttonX = contentLeft + labelWidth + BUTTON_GAP;
-			addRenderableWidget(Button.builder(Component.translatable("snowberry.button.edit"), button ->
-					this.minecraft.gui.setScreen(new BlockPreviewScreen(PresetEditSession.openExisting(finalConfigIndex)))
-			).bounds(buttonX, rowY, SMALL_BUTTON_WIDTH, 20).build());
+			addRenderableWidget(new SnowberryButton(buttonX, rowY, SMALL_BUTTON_WIDTH, 20,
+					Component.translatable("snowberry.button.edit"), button ->
+							this.minecraft.gui.setScreen(new BlockPreviewScreen(
+									PresetEditSession.openExisting(finalConfigIndex)))));
 			buttonX += SMALL_BUTTON_WIDTH + BUTTON_GAP;
 
-			addRenderableWidget(Button.builder(Component.translatable("snowberry.button.copy"), button ->
-					duplicatePreset(finalConfigIndex)
-			).bounds(buttonX, rowY, SMALL_BUTTON_WIDTH, 20).build());
+			addRenderableWidget(new SnowberryButton(buttonX, rowY, SMALL_BUTTON_WIDTH, 20,
+					Component.translatable("snowberry.button.copy"), button ->
+							duplicatePreset(finalConfigIndex)));
 			buttonX += SMALL_BUTTON_WIDTH + BUTTON_GAP;
 
-			addRenderableWidget(Button.builder(Component.translatable("snowberry.button.delete"), button ->
+			addRenderableWidget(new SnowberryButton(buttonX, rowY, SMALL_BUTTON_WIDTH, 20,
+					Component.translatable("snowberry.button.delete"), button ->
 					this.minecraft.gui.setScreen(new ConfirmScreen(confirmed -> {
 						if (confirmed) {
 							SnowberryClient.config.presets.remove(finalConfigIndex);
@@ -126,22 +143,23 @@ public final class PresetListScreen extends Screen {
 						this.minecraft.gui.setScreen(new PresetListScreen(this.page, this.searchQuery));
 					},
 							Component.translatable("snowberry.confirm.delete.title"),
-							Component.translatable("snowberry.confirm.delete.message", Component.literal(name))))
-			).bounds(buttonX, rowY, SMALL_BUTTON_WIDTH, 20).build());
+							Component.translatable("snowberry.confirm.delete.message", Component.literal(name))))));
 		}
 
 		int rowA = height - 56;
-		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.new_preset"), button ->
-				this.minecraft.gui.setScreen(new BlockPreviewScreen(PresetEditSession.createNew()))
-		).bounds(centerX - 156, rowA, 100, 20).build());
-		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.reload"), button -> {
-			SnowberryClient.config = ConfigManager.loadOrCreate();
-			SnowberryClient.applyConfig();
-			this.minecraft.gui.setScreen(new PresetListScreen());
-		}).bounds(centerX - 50, rowA, 100, 20).build());
-		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.settings"), button ->
-				this.minecraft.gui.setScreen(new SettingsScreen())
-		).bounds(centerX + 56, rowA, 100, 20).build());
+		addRenderableWidget(new SnowberryButton(centerX - 156, rowA, 100, 20,
+				Component.translatable("snowberry.button.new_preset"), button ->
+						this.minecraft.gui.setScreen(new BlockPreviewScreen(PresetEditSession.createNew())),
+				SnowberryButton.Style.PRIMARY));
+		addRenderableWidget(new SnowberryButton(centerX - 50, rowA, 100, 20,
+				Component.translatable("snowberry.button.reload"), button -> {
+					SnowberryClient.config = ConfigManager.loadOrCreate();
+					SnowberryClient.applyConfig();
+					this.minecraft.gui.setScreen(new PresetListScreen());
+				}));
+		addRenderableWidget(new SnowberryButton(centerX + 56, rowA, 100, 20,
+				Component.translatable("snowberry.button.settings"), button ->
+						this.minecraft.gui.setScreen(new SettingsScreen())));
 
 		int rowB = height - 30;
 		int gap = 4;
@@ -152,26 +170,28 @@ public final class PresetListScreen extends Screen {
 		int rowX = centerX - rowWidth / 2;
 		if (pages > 1) {
 			int prevX = rowX;
-			addRenderableWidget(Button.builder(Component.translatable("snowberry.button.prev"), button -> {
-				this.page = (this.page - 1 + this.pages) % this.pages;
-				this.rebuildWidgets();
-			}).bounds(prevX, rowB, pageWidth, 20).build());
+			addRenderableWidget(new SnowberryButton(prevX, rowB, pageWidth, 20,
+					Component.translatable("snowberry.button.prev"), button -> {
+						this.page = (this.page - 1 + this.pages) % this.pages;
+						this.rebuildWidgets();
+					}));
 			rowX += pageWidth + gap;
 			int nextX = rowX;
-			addRenderableWidget(Button.builder(Component.translatable("snowberry.button.next"), button -> {
-				this.page = (this.page + 1) % this.pages;
-				this.rebuildWidgets();
-			}).bounds(nextX, rowB, pageWidth, 20).build());
+			addRenderableWidget(new SnowberryButton(nextX, rowB, pageWidth, 20,
+					Component.translatable("snowberry.button.next"), button -> {
+						this.page = (this.page + 1) % this.pages;
+						this.rebuildWidgets();
+					}));
 			rowX += pageWidth + gap;
 		}
 		int resultsX = rowX;
-		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.results"), button ->
-				this.minecraft.gui.setScreen(new ResultListScreen()))
-				.bounds(resultsX, rowB, resultsWidth, 20).build());
+		addRenderableWidget(new SnowberryButton(resultsX, rowB, resultsWidth, 20,
+				Component.translatable("snowberry.button.results"), button ->
+						this.minecraft.gui.setScreen(new ResultListScreen())));
 		rowX += resultsWidth + gap;
 		int doneX = rowX;
-		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.done"), button -> this.onClose())
-				.bounds(doneX, rowB, doneWidth, 20).build());
+		addRenderableWidget(new SnowberryButton(doneX, rowB, doneWidth, 20,
+				Component.translatable("snowberry.button.done"), button -> this.onClose()));
 		setInitialFocus(searchBox);
 	}
 
@@ -186,11 +206,25 @@ public final class PresetListScreen extends Screen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics) {
-		super.extractRenderState(graphics);
-		graphics.centeredText(font, title, width / 2, 8, 0xFFFFFFFF);
+	public void extractBackground(final GuiGraphicsExtractor graphics) {
+		super.extractBackground(graphics);
+		graphics.fill(0, 0, width, height, 0x99070B10);
+	}
+
+	@Override
+	public void extractRenderState(final GuiGraphicsExtractor graphics) {
+		SnowberryTheme.shadowedPanel(graphics, panelX0, panelY0, panelX1 - panelX0, panelY1 - panelY0,
+				8, SnowberryTheme.PANEL_BG, SnowberryTheme.PANEL_BORDER);
+		boolean focused = searchBox != null && searchBox.isFocused();
+		String placeholder = searchBox != null && searchBox.getValue().isEmpty()
+				? Component.translatable("snowberry.screen.search_hint").getString() : null;
+		SnowberryTheme.drawSearchField(graphics, font, contentLeft, SEARCH_Y, contentWidth,
+				SEARCH_HEIGHT, focused, placeholder);
+
+		graphics.centeredText(font, title, width / 2, 8, SnowberryTheme.TEXT_PRIMARY);
 		Component pageText = Component.translatable("snowberry.screen.page", page + 1, pages);
-		graphics.text(font, pageText, width - font.width(pageText) - 8, 8, 0xFFAAAAAA);
+		graphics.text(font, pageText, contentLeft + contentWidth - font.width(pageText), 8,
+				SnowberryTheme.TEXT_SECONDARY);
 
 		List<SnowberryConfig.Preset> presets = SnowberryClient.config.presets;
 		int enabled = 0;
@@ -200,7 +234,8 @@ public final class PresetListScreen extends Screen {
 			}
 		}
 		graphics.centeredText(font, Component.translatable("snowberry.screen.presets.hint", presets.size(), enabled),
-				width / 2, 43, 0xFFAAAAAA);
+				width / 2, 43, SnowberryTheme.TEXT_SECONDARY);
+		super.extractRenderState(graphics);
 
 		SearchManager.RenderData renderData = SnowberryClient.searchManager().renderData();
 		Map<String, Integer> matchCounts = new HashMap<>();
@@ -213,13 +248,15 @@ public final class PresetListScreen extends Screen {
 			boolean truncated = renderData.truncatedPresets().contains(preset.id);
 			Component info = Component.translatable("snowberry.preset.info",
 					preset.entries.size(), matchCount, truncated ? "*" : "");
-			graphics.text(font, info, contentLeft + 4, row.rowY() + 20, 0xFFAAAAAA);
+			graphics.text(font, info, contentLeft + 4, row.rowY() + 20, SnowberryTheme.TEXT_SECONDARY);
 		}
 
 		if (presets.isEmpty()) {
-			graphics.centeredText(font, Component.translatable("snowberry.screen.presets.empty"), width / 2, 90, 0xFFCCCCCC);
+			graphics.centeredText(font, Component.translatable("snowberry.screen.presets.empty"),
+					width / 2, 90, SnowberryTheme.TEXT_SECONDARY);
 		} else if (rows.isEmpty() && !searchQuery.isBlank()) {
-			graphics.centeredText(font, Component.translatable("snowberry.screen.presets.no_match"), width / 2, 90, 0xFFCCCCCC);
+			graphics.centeredText(font, Component.translatable("snowberry.screen.presets.no_match"),
+					width / 2, 90, SnowberryTheme.TEXT_SECONDARY);
 		}
 	}
 

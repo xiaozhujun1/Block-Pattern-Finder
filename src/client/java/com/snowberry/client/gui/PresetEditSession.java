@@ -127,13 +127,7 @@ public final class PresetEditSession {
 			SnowberryClient.config.presets.add(saved);
 			presetIndex = SnowberryClient.config.presets.size() - 1;
 		}
-		if (previousId != null && !previousId.equals(saved.id)
-				&& SnowberryClient.config.previewViews != null) {
-			SnowberryConfig.PreviewView view = SnowberryClient.config.previewViews.remove(previousId);
-			if (view != null) {
-				SnowberryClient.config.previewViews.put(saved.id, view);
-			}
-		}
+		PreviewViewStore.rename(previousId, saved.id);
 		ConfigManager.save(SnowberryClient.config);
 		SnowberryClient.applyConfig();
 		baseline = copy(saved);

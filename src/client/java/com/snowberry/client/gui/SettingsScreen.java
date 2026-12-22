@@ -17,6 +17,8 @@ public final class SettingsScreen extends Screen {
 	private EditBox maxMatchesBox;
 	private EditBox renderRangeBox;
 	private EditBox lineWidthBox;
+	private EditBox faceOverlayBox;
+	private int faceOverlayY;
 	private int contentLeft;
 	private int contentWidth;
 	private Component error;
@@ -54,6 +56,9 @@ public final class SettingsScreen extends Screen {
 		maxMatchesBox = addField(secondColumn, 96, half, Integer.toString(settings.maxMatchesPerPreset));
 		renderRangeBox = addField(contentLeft, 134, half, Double.toString(settings.renderRange));
 		lineWidthBox = addField(secondColumn, 134, half, Double.toString(settings.lineWidth));
+		faceOverlayY = 172;
+		faceOverlayBox = addField(contentLeft, faceOverlayY, half - 22,
+				settings.faceOverlayColor == null ? "#55FF99" : settings.faceOverlayColor);
 
 		int buttonY = height - 28;
 		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.save"), button -> save())
@@ -72,9 +77,16 @@ public final class SettingsScreen extends Screen {
 			graphics.text(font, Component.translatable("snowberry.settings.max_matches"), maxMatchesBox.getX(), 84, 0xFFAAAAAA);
 			graphics.text(font, Component.translatable("snowberry.settings.render_range"), renderRangeBox.getX(), 122, 0xFFAAAAAA);
 			graphics.text(font, Component.translatable("snowberry.settings.line_width"), lineWidthBox.getX(), 122, 0xFFAAAAAA);
+			graphics.text(font, Component.translatable("snowberry.settings.face_overlay_color"),
+					faceOverlayBox.getX(), faceOverlayY - 12, 0xFFAAAAAA);
+			int overlayColor = ConfigManager.parseFaceOverlayColor(faceOverlayBox.getValue());
+			SnowberryTheme.roundedPanel(graphics,
+					faceOverlayBox.getX() + faceOverlayBox.getWidth() + 4,
+					faceOverlayBox.getY(), 18, 18, 3,
+					0xFF000000 | (overlayColor & 0xFFFFFF), SnowberryTheme.CARD_BORDER);
 		}
 		Component status = error != null ? error : Component.translatable("snowberry.settings.hint");
-		graphics.centeredText(font, status, width / 2, 164, error != null ? 0xFFFF5555 : 0xFFAAAAAA);
+		graphics.centeredText(font, status, width / 2, faceOverlayY + 24, error != null ? 0xFFFF5555 : 0xFFAAAAAA);
 	}
 
 	private EditBox addField(int x, int y, int width, String value) {
@@ -91,11 +103,13 @@ public final class SettingsScreen extends Screen {
 		int maxMatches;
 		double renderRange;
 		double lineWidth;
+		String faceOverlayColor;
 		try {
 			scanBudget = Double.parseDouble(scanBudgetBox.getValue().trim());
 			maxMatches = Integer.parseInt(maxMatchesBox.getValue().trim());
 			renderRange = Double.parseDouble(renderRangeBox.getValue().trim());
 			lineWidth = Double.parseDouble(lineWidthBox.getValue().trim());
+			faceOverlayColor = faceOverlayBox.getValue().trim();
 		} catch (NumberFormatException e) {
 			error = Component.translatable("snowberry.error.invalid_number", "settings");
 			return;
@@ -116,6 +130,10 @@ public final class SettingsScreen extends Screen {
 			error = Component.translatable("snowberry.error.out_of_range", "line width", "1", "10");
 			return;
 		}
+		if (!ConfigManager.isValidColor(faceOverlayColor)) {
+			error = Component.translatable("snowberry.error.invalid_color");
+			return;
+		}
 
 		SnowberryConfig.Settings settings = SnowberryClient.config.settings;
 		boolean oldEnabled = settings.enabled;
@@ -127,6 +145,7 @@ public final class SettingsScreen extends Screen {
 		settings.maxMatchesPerPreset = maxMatches;
 		settings.renderRange = renderRange;
 		settings.lineWidth = lineWidth;
+		settings.faceOverlayColor = faceOverlayColor;
 		ConfigManager.save(SnowberryClient.config);
 		if (oldEnabled != enabled || oldMaxMatches != maxMatches) {
 			SnowberryClient.applyConfig();

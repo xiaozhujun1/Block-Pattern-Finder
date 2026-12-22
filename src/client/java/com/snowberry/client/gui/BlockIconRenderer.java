@@ -68,14 +68,14 @@ public final class BlockIconRenderer {
 			return;
 		}
 
-		graphics.fill(x, y, x + size, y + size, 0xFF35404B);
-		graphics.fill(x + 1, y + 1, x + size - 1, y + size - 1, 0xFF1B232C);
+		graphics.fill(x, y, x + size, y + size, SnowberryTheme.CARD_BORDER);
+		graphics.fill(x + 1, y + 1, x + size - 1, y + size - 1, SnowberryTheme.CARD_DISABLED_BG);
 		if (fallbackLabel != null && !fallbackLabel.isEmpty()) {
 			String initial = fallbackLabel.substring(0, 1);
 			graphics.text(font, Component.literal(initial),
 					x + (size - font.width(initial)) / 2,
 					y + (size - font.lineHeight) / 2,
-					0xFFB8C2CC);
+					SnowberryTheme.TEXT_SECONDARY);
 		}
 	}
 }

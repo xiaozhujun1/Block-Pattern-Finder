@@ -3,7 +3,6 @@ package com.snowberry.client.gui;
 import java.util.function.Consumer;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
@@ -37,13 +36,14 @@ public final class UnsavedChangesScreen extends Screen {
 		int totalWidth = buttonWidth * 3 + gap * 2;
 		int x = (width - totalWidth) / 2;
 		int y = height / 2 + 18;
-		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.save"), button -> save())
-				.bounds(x, y, buttonWidth, 20).build());
-		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.discard"), button -> discard())
-				.bounds(x + buttonWidth + gap, y, buttonWidth, 20).build());
-		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.cancel"),
-						button -> this.minecraft.gui.setScreen(returnScreen))
-				.bounds(x + (buttonWidth + gap) * 2, y, buttonWidth, 20).build());
+		addRenderableWidget(new SnowberryButton(x, y, buttonWidth, 20,
+				Component.translatable("snowberry.button.save"), button -> save(),
+				SnowberryButton.Style.PRIMARY));
+		addRenderableWidget(new SnowberryButton(x + buttonWidth + gap, y, buttonWidth, 20,
+				Component.translatable("snowberry.button.discard"), button -> discard()));
+		addRenderableWidget(new SnowberryButton(x + (buttonWidth + gap) * 2, y, buttonWidth, 20,
+				Component.translatable("snowberry.button.cancel"),
+				button -> this.minecraft.gui.setScreen(returnScreen)));
 	}
 
 	@Override

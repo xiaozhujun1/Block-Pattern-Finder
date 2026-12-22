@@ -148,7 +148,8 @@ public final class PresetEditorScreen extends Screen {
 		int saveWidth = 80;
 		int pageGap = 4;
 		int pageWidth = Math.min(50, Math.max(30, (contentWidth - saveWidth * 2 - pageGap * 3) / 2));
-		addButton(contentLeft, row2Y, saveWidth, Component.translatable("snowberry.button.save"), button -> save());
+		addButton(contentLeft, row2Y, saveWidth, Component.translatable("snowberry.button.save"), button -> save(),
+				SnowberryButton.Style.PRIMARY);
 		int pageX = contentLeft + saveWidth + pageGap;
 		if (pages > 1) {
 			addButton(pageX, row2Y, pageWidth, Component.translatable("snowberry.button.prev"), button -> changePage(page - 1));
@@ -197,7 +198,12 @@ public final class PresetEditorScreen extends Screen {
 	}
 
 	private void addButton(int x, int y, int width, Component label, Button.OnPress onPress) {
-		addRenderableWidget(Button.builder(label, onPress).bounds(x, y, width, 20).build());
+		addButton(x, y, width, label, onPress, SnowberryButton.Style.NORMAL);
+	}
+
+	private void addButton(int x, int y, int width, Component label, Button.OnPress onPress,
+			SnowberryButton.Style style) {
+		addRenderableWidget(new SnowberryButton(x, y, width, 20, label, onPress, style));
 	}
 
 	private void changePage(int newPage) {

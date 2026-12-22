@@ -46,26 +46,47 @@ public final class BlockIconButton extends Button {
 
 	@Override
 	protected void extractContents(final GuiGraphicsExtractor graphics) {
-		this.extractDefaultSprite(graphics);
 		int x = this.getX();
 		int y = this.getY();
 		int width = this.getWidth();
 		int height = this.getHeight();
+		Font font = Minecraft.getInstance().font;
+		boolean enabled = this.active;
+		boolean hovered = enabled && this.isHovered();
+		int radius = this.gridStyle ? 5 : 4;
 
-		if (selected) {
-			graphics.fill(x + 1, y + 1, x + width - 1, y + height - 1, 0x40FFD24A);
-			graphics.fill(x, y, x + width, y + 2, 0xFFFFE466);
-			graphics.fill(x, y + height - 2, x + width, y + height, 0xFFFFE466);
-			graphics.fill(x, y, x + 2, y + height, 0xFFFFE466);
-			graphics.fill(x + width - 2, y, x + width, y + height, 0xFFFFE466);
+		if (this.gridStyle && this.selected) {
+			SnowberryTheme.roundedRect(graphics, x, y, width, height, radius, SnowberryTheme.ACCENT);
+			SnowberryTheme.roundedRect(graphics, x + 1, y + 1, width - 2, height - 2,
+					Math.max(0, radius - 1), SnowberryTheme.ACCENT);
+			int fill = hovered ? SnowberryTheme.TILE_SELECTED_HOVER_BG : SnowberryTheme.TILE_SELECTED_BG;
+			SnowberryTheme.roundedRect(graphics, x + 2, y + 2, width - 4, height - 4,
+					Math.max(0, radius - 2), fill);
+		} else {
+			int fill;
+			int border;
+			if (!enabled) {
+				fill = SnowberryTheme.CARD_DISABLED_BG;
+				border = SnowberryTheme.CARD_DISABLED_BORDER;
+			} else {
+				fill = hovered ? SnowberryTheme.CARD_HOVER_BG : SnowberryTheme.CARD_BG;
+				border = hovered ? SnowberryTheme.CARD_HOVER_BORDER : SnowberryTheme.CARD_BORDER;
+			}
+			SnowberryTheme.roundedPanel(graphics, x, y, width, height, radius, fill, border);
 		}
 
-		Font font = Minecraft.getInstance().font;
-		int color = this.active ? 0xFFFFFFFF : 0xFFA0A0A0;
+		int color;
+		if (!enabled) {
+			color = SnowberryTheme.TEXT_MUTED;
+		} else if (this.gridStyle && this.selected) {
+			color = SnowberryTheme.ACCENT_TEXT;
+		} else {
+			color = SnowberryTheme.TEXT_PRIMARY;
+		}
 		if (this.gridStyle) {
 			BlockIconRenderer.draw(graphics, font, this.blockId,
 					x + (width - GRID_ICON_SIZE) / 2, y + 1, GRID_ICON_SIZE, this.label);
-			String text = trimToWidth(font, this.label, Math.max(0, width - 6));
+			String text = SnowberryTheme.trimToWidth(font, this.label, Math.max(0, width - 6));
 			graphics.text(font, Component.literal(text),
 					x + (width - font.width(text)) / 2, y + height - 11, color);
 		} else {
@@ -75,23 +96,8 @@ public final class BlockIconButton extends Button {
 					SIDEBAR_ICON_SIZE, this.label);
 			int textX = iconX + SIDEBAR_ICON_SIZE + 3;
 			int maxWidth = Math.max(0, x + width - 4 - textX);
-			String text = trimToWidth(font, this.label, maxWidth);
+			String text = SnowberryTheme.trimToWidth(font, this.label, maxWidth);
 			graphics.text(font, Component.literal(text), textX, y + (height - font.lineHeight) / 2, color);
 		}
-	}
-
-	private static String trimToWidth(final Font font, final String text, final int maxWidth) {
-		if (maxWidth <= 0) {
-			return "";
-		}
-		if (font.width(text) <= maxWidth) {
-			return text;
-		}
-		String ellipsis = "…";
-		int end = text.length();
-		while (end > 0 && font.width(text.substring(0, end) + ellipsis) > maxWidth) {
-			end--;
-		}
-		return end <= 0 ? ellipsis : text.substring(0, end) + ellipsis;
 	}
 }
