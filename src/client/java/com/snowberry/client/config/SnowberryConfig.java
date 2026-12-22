@@ -1,7 +1,9 @@
 package com.snowberry.client.config;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * On-disk configuration model. Keep field names stable: they are the JSON keys.
@@ -14,6 +16,8 @@ public final class SnowberryConfig {
 	public List<Preset> presets = new ArrayList<>();
 	/** Most recently picked block ids, newest first. */
 	public List<String> recentBlocks = new ArrayList<>();
+	/** Saved 3D editor camera state, keyed by preset id. */
+	public Map<String, PreviewView> previewViews = new LinkedHashMap<>();
 
 	public static final class Settings {
 		/** Master switch for scanning and highlighting. */
@@ -30,6 +34,24 @@ public final class SnowberryConfig {
 		public double renderRange = 256.0;
 		/** Line width used by the box gizmos. */
 		public double lineWidth = 2.0;
+	}
+
+	public static final class PreviewView {
+		/** Camera rotation in degrees. */
+		public float yaw = 35.0F;
+		public float pitch = 25.0F;
+		public float zoom = 1.0F;
+		/** Pan offset from the camera's framing reference. */
+		public float panX;
+		public float panY;
+		public float panZ;
+		/** Camera framing reference (centered on the preset when it was captured). */
+		public float viewCenterX;
+		public float viewCenterY;
+		public float viewCenterZ;
+		public int viewSizeX;
+		public int viewSizeY;
+		public int viewSizeZ;
 	}
 
 	public static final class Preset {

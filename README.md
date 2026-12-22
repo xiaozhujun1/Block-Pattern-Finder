@@ -35,13 +35,17 @@ through walls.
 - Preset **Edit** and **New preset** open the interactive 3D editor rendered with real vanilla block
   models using perspective projection. A **Classic Editor** button inside it opens the original
   metadata/entry editor; both views share the same working copy. Drag to rotate, right-drag to pan,
-  scroll to zoom, and use **Mode: Select** for click-selection plus **Replace**, **Remove**,
-  **Anchor**, **Undo** and **Redo**. In **Mode: Place**, right-click places the current block tile
+  scroll to zoom, and switch between **Mode: Place** (the default) and **Mode: Select**. In
+  **Mode: Select**, click blocks to select them and use **Replace**, **Remove**,
+  **Anchor**, **Undo** and **Redo**; in **Mode: Place**, right-click places the current block tile
   directly, left-click deletes the hovered block, and translucent face/ground-cell
   overlays show the placement target. The **Layer** button cycles between all layers and each
   individual Y layer. Selected blocks are outlined in cyan and the configured anchor entry in white.
   The camera stays fixed while blocks are placed or edited; **Reset view** refits it to the current
-  pattern. Leaving either editor with unsaved changes prompts to **Save**, **Discard** or **Cancel**.
+  pattern. Each preset remembers its last camera angle, zoom, pan and framing across reopenings and
+  Classic Editor switches. In the 3D editor, **Done** validates and saves the current preset immediately; **Esc** with
+  unsaved changes prompts to **Save**, **Discard** or **Cancel**. The Classic Editor's **Save** saves,
+  while **Cancel/Esc** uses the same unsaved-changes prompt.
   `Delete`/`Backspace`, `Ctrl+Z`, `Ctrl+Y` and `Ctrl+Shift+Z` work as editing shortcuts.
 
 ## Usage
@@ -56,8 +60,9 @@ through walls.
    or click **Pick in world** in that picker and press the confirm key (default `H`) while aiming at a block.
 4. **Anchor** selects the entry used when several entries tie for rarity; the scanner
    automatically picks the rarest entry block present in a sample of loaded sections.
-5. Save: use **Save** in the Classic Editor, or leave the 3D editor and choose **Save** in the
-   unsaved-changes prompt. Matching is direct: all entries must be present at the translated positions.
+5. Save: click **Done** in the 3D editor to save directly, or use **Save** in the Classic Editor.
+   Pressing **Esc** in 3D with unsaved changes also offers **Save**. Matching is direct: all entries
+   must be present at the translated positions.
    The highlighted box is the smallest axis-aligned box containing the matched entries.
 6. Use **Settings** to toggle scanning/through-wall drawing and tune the scan budget,
    result cap, render range and line width. The HUD can also be toggled here.
@@ -68,15 +73,16 @@ through walls.
 9. Open **Results** from the preset list to review matches by preset. Use **Hide**/**Show** per
    match or **Copy** to copy its coordinates. **Clear results** clears the matches and pauses
    scanning; use **Search again** to rescan loaded chunks.
-10. **Edit** or **New preset** opens the 3D editor directly; use **Classic Editor** to switch to the
-    original editor. Drag to rotate, right-drag to pan and scroll to zoom. In **Mode: Select**, click
+10. **Edit** or **New preset** opens the 3D editor directly in **Mode: Place**; use **Classic Editor**
+    to switch to the original editor. Drag to rotate, right-drag to pan and scroll to zoom. In **Mode: Select**, click
     a block to select it (cyan outline), then use **Replace**, **Remove** or **Anchor**. Switch to
     **Mode: Place** to right-click place the block shown on the sidebar's block tile (icon + short
     name); left-click deletes the hovered block. Block faces and ground cells show translucent
     placement overlays. Clicking the block tile opens the icon-grid picker once and the chosen block
     is reused for subsequent placements. **Undo**/**Redo** restore preview edits (also `Ctrl+Z`/`Ctrl+Y`), and
     `Delete`/`Backspace` removes the selected entry. Use **Layer** to cycle All → each Y → All.
-    Leaving either view with unsaved changes prompts to Save, Discard or Cancel.
+    **Done** validates and saves the preset immediately; pressing **Esc** with unsaved changes
+    prompts to Save, Discard or Cancel. The Classic Editor's **Cancel/Esc** uses the same prompt.
 
 The **Reload file** button re-reads `config/snowberry.json`, which is useful if you
 edited it by hand. Editing through the GUI saves the file automatically.
@@ -133,23 +139,30 @@ Notes:
 - Hiding a match only suppresses its box and its HUD count; the match stays in the result list.
   Hidden flags are cleared by a full rescan (config reload, level change, or Search again).
 - The 3D and Classic editors are two views of one edit session and share the same working copy;
-  switching between them does not save. Use **Save** in the Classic Editor or the unsaved-changes
-  prompt when leaving 3D to write changes to the config file.
+  switching between them does not save. Use **Done** in 3D or **Save** in the Classic Editor to write
+  changes to the config file.
 - The 3D preview uses each block's default state and does not yet handle every block-entity/special
   model. It shows one block per coordinate; if a preset contains duplicate coordinates, only the
   last visible entry for that coordinate is edited from the 3D view.
 - The preview uses perspective projection and no longer draws a bounding-box wireframe; the selected
   block and configured anchor entry are outlined.
-- Preview camera framing is captured when the preview opens; adding, removing or replacing blocks
-  does not recenter or auto-zoom the view. **Reset view** refits the camera to the current pattern.
+- The 3D editor stores each preset's last camera angle, zoom, pan and framing reference in the
+  `previewViews` section of the config. Reopening the same preset restores that view even after
+  blocks were added, removed or replaced; editing blocks in the open preview does not recenter or
+  auto-zoom the view. **Reset view** refits and resets the camera to the current pattern.
 - The anchor outline follows the preset's configured anchor entry; the scanner may automatically
   choose a different anchor at runtime.
 - In **Mode: Place** the ground grid sits at the current Y layer, or at the base layer when no layer
   is selected. Right-clicking outside the grid or an occupied cell does nothing.
 - The menu key defaults to `B` and the world-selection confirm key defaults to `H`; both can be
-  changed under Controls → Misc. (`P` is used by vanilla for the Other Players screen.)
-- Leaving an edit session with changes that differ from the last saved preset opens a prompt with
-  **Save**, **Discard** and **Cancel**. Saving validates the preset before writing the config.
+  changed under Controls → Misc. (`P` is used by vanilla for the Other Players screen.) If the
+  Snowberry menu is bound to `P` as well, opening it also triggers vanilla's Other Players binding,
+  which shows “The Other Players screen is only available in multiplayer worlds” in singleplayer.
+  That message is vanilla feedback, not a Snowberry message; rebind the Snowberry menu key to avoid
+  the conflict.
+- In 3D, **Done** validates and saves directly. Leaving with **Esc**, or leaving the Classic Editor via
+  **Cancel/Esc**, opens a prompt with **Save**, **Discard** and **Cancel** when changes differ from
+  the last saved preset. Saving validates the preset before writing the config.
 - Block pickers use inventory block icons. Blocks without an item form show a placeholder tile;
   long tile names are truncated and show the full name and ID in a tooltip.
 
@@ -181,10 +194,11 @@ highlight path, truncation reporting, preset search/copy, the block picker and r
 tracking, in-world block picking, two-corner region capture, the result list (pagination,
 hide/show, coordinate copy, clear/pause/resume), the HUD, the default 3D editor entry,
 the Classic Editor button and shared session, unsaved-changes prompts (Save, Discard, Cancel),
-the block icon tile and icon-grid picker,
+3D Done direct-save behavior, the block icon tile and icon-grid picker,
 block-model perspective rendering with correct rotation direction and zoom, layer slicing, the
 anchor outline, 3D ray picking, replacing/adding/removing blocks, anchor selection,
 undo/redo (including keyboard shortcuts), right-drag panning, select/place mode switching,
+the default Place mode, per-preset camera retention across reopenings,
 place-mode face and ground-cell overlays, direct right-click placement and left-click deletion, the
 persistent placement block, stable camera framing while placing, picker cancellation,
 empty-preset ground placement, layer-change selection

@@ -8,8 +8,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Objects;
+import java.util.Set;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -126,6 +128,34 @@ public final class ConfigManager {
 			}
 		}
 
+		if (config.previewViews == null) {
+			config.previewViews = new java.util.LinkedHashMap<>();
+		}
+		Set<String> presetIds = new HashSet<>();
+		for (SnowberryConfig.Preset preset : config.presets) {
+			if (preset.id != null) {
+				presetIds.add(preset.id);
+			}
+		}
+		config.previewViews.entrySet().removeIf(entry -> entry.getKey() == null
+				|| entry.getKey().isBlank()
+				|| entry.getValue() == null
+				|| !presetIds.contains(entry.getKey()));
+		for (SnowberryConfig.PreviewView view : config.previewViews.values()) {
+			view.yaw = (float) clamp(view.yaw, 0.0, 360.0, 35.0);
+			view.pitch = (float) clamp(view.pitch, -80.0, 80.0, 25.0);
+			view.zoom = (float) clamp(view.zoom, 0.4, 3.0, 1.0);
+			view.panX = finite(view.panX, 0.0F);
+			view.panY = finite(view.panY, 0.0F);
+			view.panZ = finite(view.panZ, 0.0F);
+			view.viewCenterX = finite(view.viewCenterX, 0.0F);
+			view.viewCenterY = finite(view.viewCenterY, 0.0F);
+			view.viewCenterZ = finite(view.viewCenterZ, 0.0F);
+			view.viewSizeX = Math.max(0, view.viewSizeX);
+			view.viewSizeY = Math.max(0, view.viewSizeY);
+			view.viewSizeZ = Math.max(0, view.viewSizeZ);
+		}
+
 		if (config.recentBlocks == null) {
 			config.recentBlocks = new ArrayList<>();
 		}
@@ -150,6 +180,10 @@ public final class ConfigManager {
 			return fallback;
 		}
 		return value;
+	}
+
+	private static float finite(final float value, final float fallback) {
+		return Float.isFinite(value) ? value : fallback;
 	}
 
 	private static void backupBrokenFile(Path path) {

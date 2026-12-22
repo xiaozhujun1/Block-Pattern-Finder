@@ -37,11 +37,14 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 
 public class SnowberryClientGameTest implements FabricClientGameTest {
+	private static int previewPresetCounter;
+
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		context.runOnClient(client -> {
 			SnowberryConfig config = SnowberryClient.config;
 			config.presets.clear();
+			config.previewViews.clear();
 			SnowberryConfig.Preset preset = new SnowberryConfig.Preset();
 			preset.id = "gold_l";
 			preset.name = "Gold L";
@@ -391,6 +394,9 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 			context.setScreen(() -> new BlockPreviewScreen(demoPreset, selected -> null));
 			context.waitForScreen(BlockPreviewScreen.class);
 			context.waitTicks(2);
+			if (!"PLACE".equals(context.computeOnClient(SnowberryClientGameTest::previewMouseMode))) {
+				throw new AssertionError("The 3D editor should open in Place mode");
+			}
 			context.takeScreenshot("snowberry_model_preview");
 			clickButtonWithText(context, "Layer: All");
 			context.waitTicks(1);
@@ -415,6 +421,7 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 			}
 			context.getInput().scroll(2.0);
 			context.waitTicks(1);
+			float zoomBeforeClose = context.computeOnClient(SnowberryClientGameTest::previewZoom);
 			context.takeScreenshot("snowberry_model_preview_rotated");
 			int[] windowSize = context.computeOnClient(client -> new int[] {
 					client.getWindow().getWidth(), client.getWindow().getHeight()
@@ -424,6 +431,38 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 			context.takeScreenshot("snowberry_model_preview_resized");
 			context.getInput().resizeWindow(windowSize[0], windowSize[1]);
 			context.waitTicks(2);
+			rightDragPreview(context, 25.0, 12.0);
+			float[] panBeforeClose = context.computeOnClient(SnowberryClientGameTest::previewPan);
+			float[] viewBeforeClose = context.computeOnClient(SnowberryClientGameTest::previewViewReference);
+			context.clickScreenButton("snowberry.button.done");
+			context.waitForScreen(null);
+
+			// Reopening the same preset keeps its last camera view, even after blocks are added.
+			context.runOnClient(client -> demoPreset.entries.add(entry(4, 2, 4, "minecraft:stone")));
+			context.setScreen(() -> new BlockPreviewScreen(demoPreset, selected -> null));
+			context.waitForScreen(BlockPreviewScreen.class);
+			context.waitTicks(2);
+			float reopenedYaw = context.computeOnClient(SnowberryClientGameTest::previewYaw);
+			float reopenedZoom = context.computeOnClient(SnowberryClientGameTest::previewZoom);
+			float[] reopenedPan = context.computeOnClient(SnowberryClientGameTest::previewPan);
+			float[] viewAfterReopen = context.computeOnClient(SnowberryClientGameTest::previewViewReference);
+			if (Math.abs(reopenedYaw - yawAfter) > 0.001F
+					|| Math.abs(reopenedZoom - zoomBeforeClose) > 0.001F) {
+				throw new AssertionError("Preview yaw/zoom was not retained across reopening");
+			}
+			for (int i = 0; i < reopenedPan.length; i++) {
+				if (Math.abs(reopenedPan[i] - panBeforeClose[i]) > 0.001F) {
+					throw new AssertionError("Preview pan was not retained across reopening");
+				}
+			}
+			for (int i = 0; i < viewBeforeClose.length; i++) {
+				if (Math.abs(viewBeforeClose[i] - viewAfterReopen[i]) > 0.0001F) {
+					throw new AssertionError("Preview framing reference was not retained across reopening");
+				}
+			}
+			if (!"PLACE".equals(context.computeOnClient(SnowberryClientGameTest::previewMouseMode))) {
+				throw new AssertionError("The reopened 3D editor should still open in Place mode");
+			}
 			context.clickScreenButton("snowberry.button.done");
 			context.waitForScreen(null);
 
@@ -473,7 +512,7 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 				throw new AssertionError("Right-dragging should not rotate the preview camera");
 			}
 			if (!context.computeOnClient(client -> editPreset.entries.size() == 1)) {
-				throw new AssertionError("Right-dragging in select mode should not edit the preset");
+				throw new AssertionError("Right-dragging should not edit the preview");
 			}
 			context.takeScreenshot("snowberry_model_preview_panned");
 			context.clickScreenButton("snowberry.button.reset_view");
@@ -483,6 +522,9 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 				throw new AssertionError("Reset view should clear the pan offset");
 			}
 
+			// The editor opens in Place mode; switch to Select for ray picking.
+			clickButtonStartingWith(context, "Mode: ");
+			context.waitTicks(1);
 			clickPreviewViewportCenter(context);
 			int pickedEntry = context.computeOnClient(SnowberryClientGameTest::previewSelectedEntry);
 			if (pickedEntry != 0) {
@@ -614,8 +656,6 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 			context.waitForScreen(BlockPreviewScreen.class);
 			context.waitTicks(2);
 			context.takeScreenshot("snowberry_model_preview_empty");
-			clickButtonStartingWith(context, "Mode: ");
-			context.waitTicks(1);
 			context.takeScreenshot("snowberry_model_preview_ground_grid");
 			movePreviewCursorToViewportCenter(context);
 			context.runOnClient(client -> {
@@ -729,15 +769,13 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 			context.clickScreenButton("snowberry.button.cancel");
 			context.waitForScreen(PresetListScreen.class);
 
-			// Unsaved changes in the default 3D editor: Cancel keeps editing, Save persists.
-			int presetCountBeforePromptSave = context.computeOnClient(client -> SnowberryClient.config.presets.size());
+			// Unsaved changes in the default 3D editor: Escape prompts, Done saves directly.
+			int presetCountBeforeDoneSave = context.computeOnClient(client -> SnowberryClient.config.presets.size());
 			context.clickScreenButton("snowberry.button.new_preset");
 			context.waitForScreen(BlockPreviewScreen.class);
-			clickButtonStartingWith(context, "Mode: ");
-			context.waitTicks(1);
 			rightClickPreviewViewportCenter(context);
 			context.waitFor(client -> previewSessionEntryCount(client) == 2, 20);
-			context.clickScreenButton("snowberry.button.done");
+			pressPreviewKey(context, new KeyEvent(InputConstants.KEY_ESCAPE, 27, 0, false));
 			context.waitForScreen(UnsavedChangesScreen.class);
 			context.takeScreenshot("snowberry_unsaved_prompt_3d");
 			context.clickScreenButton("snowberry.button.cancel");
@@ -746,18 +784,16 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 				throw new AssertionError("Cancelling the unsaved prompt lost 3D edits");
 			}
 			context.clickScreenButton("snowberry.button.done");
-			context.waitForScreen(UnsavedChangesScreen.class);
-			context.clickScreenButton("snowberry.button.save");
 			context.waitForScreen(PresetListScreen.class);
-			int presetCountAfterPromptSave = context.computeOnClient(client -> SnowberryClient.config.presets.size());
-			if (presetCountAfterPromptSave != presetCountBeforePromptSave + 1) {
-				throw new AssertionError("Saving from the 3D prompt did not create the preset");
+			int presetCountAfterDoneSave = context.computeOnClient(client -> SnowberryClient.config.presets.size());
+			if (presetCountAfterDoneSave != presetCountBeforeDoneSave + 1) {
+				throw new AssertionError("3D Done did not save the new preset");
 			}
 			context.runOnClient(client -> {
 				SnowberryConfig.Preset saved = SnowberryClient.config.presets.get(
 						SnowberryClient.config.presets.size() - 1);
 				if (saved.entries.size() != 2) {
-					throw new AssertionError("Saved 3D prompt preset has unexpected entries");
+					throw new AssertionError("Saved 3D preset has unexpected entries");
 				}
 			});
 
@@ -801,7 +837,7 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 
 	private static SnowberryConfig.Preset previewPreset(List<SnowberryConfig.Entry> entries, int anchorEntry) {
 		SnowberryConfig.Preset preset = new SnowberryConfig.Preset();
-		preset.id = "preview_test";
+		preset.id = "preview_test_" + (++previewPresetCounter);
 		preset.name = "Preview test";
 		preset.enabled = true;
 		preset.color = "#FFD24A";
@@ -893,6 +929,28 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 			return field.getFloat(screen);
 		} catch (ReflectiveOperationException e) {
 			throw new AssertionError("Unable to read preview yaw", e);
+		}
+	}
+
+	private static float previewZoom(Minecraft client) {
+		Screen screen = client.gui.screen();
+		if (!(screen instanceof BlockPreviewScreen)) {
+			throw new AssertionError("Preview screen is not open");
+		}
+		return readPreviewFloat(screen, "zoom");
+	}
+
+	private static String previewMouseMode(Minecraft client) {
+		Screen screen = client.gui.screen();
+		if (!(screen instanceof BlockPreviewScreen)) {
+			throw new AssertionError("Preview screen is not open");
+		}
+		try {
+			Field field = BlockPreviewScreen.class.getDeclaredField("mouseMode");
+			field.setAccessible(true);
+			return String.valueOf(field.get(screen));
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError("Unable to read preview mouse mode", e);
 		}
 	}
 

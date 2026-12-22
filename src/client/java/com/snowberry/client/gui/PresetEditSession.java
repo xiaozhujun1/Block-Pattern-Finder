@@ -117,12 +117,22 @@ public final class PresetEditSession {
 			return Component.translatable("snowberry.error.no_solid_block");
 		}
 
+		String previousId = presetIndex >= 0 && presetIndex < SnowberryClient.config.presets.size()
+				? SnowberryClient.config.presets.get(presetIndex).id
+				: working.id;
 		SnowberryConfig.Preset saved = copy(working);
 		if (presetIndex >= 0 && presetIndex < SnowberryClient.config.presets.size()) {
 			SnowberryClient.config.presets.set(presetIndex, saved);
 		} else {
 			SnowberryClient.config.presets.add(saved);
 			presetIndex = SnowberryClient.config.presets.size() - 1;
+		}
+		if (previousId != null && !previousId.equals(saved.id)
+				&& SnowberryClient.config.previewViews != null) {
+			SnowberryConfig.PreviewView view = SnowberryClient.config.previewViews.remove(previousId);
+			if (view != null) {
+				SnowberryClient.config.previewViews.put(saved.id, view);
+			}
 		}
 		ConfigManager.save(SnowberryClient.config);
 		SnowberryClient.applyConfig();

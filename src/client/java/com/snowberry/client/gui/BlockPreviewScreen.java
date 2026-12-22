@@ -11,6 +11,7 @@ import java.util.TreeMap;
 import java.util.function.IntFunction;
 
 import com.snowberry.client.SnowberryClient;
+import com.snowberry.client.config.ConfigManager;
 import com.snowberry.client.config.SnowberryConfig;
 import com.snowberry.client.render.preview.BlockPreviewRenderState;
 import com.snowberry.client.render.preview.PreviewBlock;
@@ -89,7 +90,7 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 	private @Nullable PreviewFaceOverlay hoveredFace;
 	private @Nullable Integer selectedY;
 	private int selectedEntryIndex = -1;
-	private MouseMode mouseMode = MouseMode.SELECT;
+	private MouseMode mouseMode = MouseMode.PLACE;
 	private String currentPlacementBlockId;
 	private @Nullable PickerAction pendingPickerAction;
 	private final Deque<HistoryState> undoStack = new ArrayDeque<>();
@@ -166,7 +167,7 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		this.session = session;
 		this.currentPlacementBlockId = defaultPlacementBlockId();
 		this.rebuildScene();
-		this.captureViewReference();
+		this.loadViewState();
 	}
 
 	private void rebuildScene() {
@@ -365,7 +366,7 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 					.bounds(layerX, bottomY, layerWidth, 20).build();
 			addRenderableWidget(layerButton);
 		}
-		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.done"), button -> this.onClose())
+		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.done"), button -> this.saveAndExit())
 				.bounds(contentLeft + contentWidth - doneWidth, bottomY, doneWidth, 20).build());
 		refreshEditButtons();
 	}
@@ -478,6 +479,7 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		dragged = false;
 		panning = false;
 		panDragged = false;
+		saveViewState();
 	}
 
 	@Override
@@ -978,6 +980,20 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		this.minecraft.gui.setScreen(next);
 	}
 
+	private void saveAndExit() {
+		if (session == null) {
+			this.onClose();
+			return;
+		}
+		int selection = hasSelection() ? selectedEntryIndex : -1;
+		Component error = session.saveChanges();
+		if (error == null) {
+			this.minecraft.gui.setScreen(new PresetListScreen());
+		} else {
+			this.minecraft.gui.setScreen(new PresetEditorScreen(session, 0, error, selection));
+		}
+	}
+
 	private void openClassicEditor() {
 		if (session == null) {
 			return;
@@ -1072,6 +1088,69 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		panY = 0.0F;
 		panZ = 0.0F;
 		captureViewReference();
+	}
+
+	private void loadViewState() {
+		SnowberryConfig.PreviewView view = working.id == null || SnowberryClient.config == null
+				? null
+				: SnowberryClient.config.previewViews.get(working.id);
+		if (view != null) {
+			if (Float.isFinite(view.yaw)) {
+				yaw = normalize(view.yaw);
+			}
+			if (Float.isFinite(view.pitch)) {
+				pitch = Math.max(-80.0F, Math.min(80.0F, view.pitch));
+			}
+			if (Float.isFinite(view.zoom)) {
+				zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, view.zoom));
+			}
+			if (Float.isFinite(view.panX)) {
+				panX = view.panX;
+			}
+			if (Float.isFinite(view.panY)) {
+				panY = view.panY;
+			}
+			if (Float.isFinite(view.panZ)) {
+				panZ = view.panZ;
+			}
+			if (view.viewSizeX > 0 && view.viewSizeY > 0 && view.viewSizeZ > 0
+					&& Float.isFinite(view.viewCenterX)
+					&& Float.isFinite(view.viewCenterY)
+					&& Float.isFinite(view.viewCenterZ)) {
+				viewCenterX = view.viewCenterX;
+				viewCenterY = view.viewCenterY;
+				viewCenterZ = view.viewCenterZ;
+				viewSizeX = view.viewSizeX;
+				viewSizeY = view.viewSizeY;
+				viewSizeZ = view.viewSizeZ;
+				return;
+			}
+		}
+		captureViewReference();
+	}
+
+	private void saveViewState() {
+		if (SnowberryClient.config == null || working.id == null || working.id.isBlank()) {
+			return;
+		}
+		if (SnowberryClient.config.previewViews == null) {
+			SnowberryClient.config.previewViews = new LinkedHashMap<>();
+		}
+		SnowberryConfig.PreviewView view = new SnowberryConfig.PreviewView();
+		view.yaw = yaw;
+		view.pitch = pitch;
+		view.zoom = zoom;
+		view.panX = panX;
+		view.panY = panY;
+		view.panZ = panZ;
+		view.viewCenterX = viewCenterX;
+		view.viewCenterY = viewCenterY;
+		view.viewCenterZ = viewCenterZ;
+		view.viewSizeX = viewSizeX;
+		view.viewSizeY = viewSizeY;
+		view.viewSizeZ = viewSizeZ;
+		SnowberryClient.config.previewViews.put(working.id, view);
+		ConfigManager.save(SnowberryClient.config);
 	}
 
 	private void captureViewReference() {
