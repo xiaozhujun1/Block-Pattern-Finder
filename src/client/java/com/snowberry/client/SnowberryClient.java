@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.snowberry.client.config.ConfigManager;
 import com.snowberry.client.config.SnowberryConfig;
+import com.snowberry.client.gui.PresetEditSession;
 import com.snowberry.client.gui.PresetListScreen;
 import com.snowberry.client.interaction.WorldPickManager;
 import com.snowberry.client.render.SnowberryHud;
@@ -95,9 +96,21 @@ public class SnowberryClient implements ClientModInitializer {
 		}
 	}
 
+	public static void startBlockWorldPick(PresetEditSession session, int editorPage, int entryIndex) {
+		if (worldPickManager != null) {
+			worldPickManager.startBlockPick(session, editorPage, entryIndex);
+		}
+	}
+
 	public static void startRegionWorldPick(int presetIndex, SnowberryConfig.Preset working, int editorPage) {
 		if (worldPickManager != null) {
 			worldPickManager.startRegionPick(presetIndex, working, editorPage);
+		}
+	}
+
+	public static void startRegionWorldPick(PresetEditSession session, int editorPage) {
+		if (worldPickManager != null) {
+			worldPickManager.startRegionPick(session, editorPage);
 		}
 	}
 

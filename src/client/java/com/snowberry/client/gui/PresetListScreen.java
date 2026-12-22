@@ -107,7 +107,7 @@ public final class PresetListScreen extends Screen {
 
 			int buttonX = contentLeft + labelWidth + BUTTON_GAP;
 			addRenderableWidget(Button.builder(Component.translatable("snowberry.button.edit"), button ->
-					this.minecraft.gui.setScreen(new PresetEditorScreen(finalConfigIndex))
+					this.minecraft.gui.setScreen(new BlockPreviewScreen(PresetEditSession.openExisting(finalConfigIndex)))
 			).bounds(buttonX, rowY, SMALL_BUTTON_WIDTH, 20).build());
 			buttonX += SMALL_BUTTON_WIDTH + BUTTON_GAP;
 
@@ -132,7 +132,7 @@ public final class PresetListScreen extends Screen {
 
 		int rowA = height - 56;
 		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.new_preset"), button ->
-				this.minecraft.gui.setScreen(new PresetEditorScreen(-1))
+				this.minecraft.gui.setScreen(new BlockPreviewScreen(PresetEditSession.createNew()))
 		).bounds(centerX - 156, rowA, 100, 20).build());
 		addRenderableWidget(Button.builder(Component.translatable("snowberry.button.reload"), button -> {
 			SnowberryClient.config = ConfigManager.loadOrCreate();

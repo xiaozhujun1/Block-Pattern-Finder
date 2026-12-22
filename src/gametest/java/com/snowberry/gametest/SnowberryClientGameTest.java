@@ -10,11 +10,15 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.snowberry.client.SnowberryClient;
 import com.snowberry.client.config.SnowberryConfig;
 import com.snowberry.client.gui.BlockPickerScreen;
+import com.snowberry.client.gui.BlockIconButton;
+import com.snowberry.client.gui.BlockIconRenderer;
 import com.snowberry.client.gui.BlockPreviewScreen;
+import com.snowberry.client.gui.PresetEditSession;
 import com.snowberry.client.gui.PresetEditorScreen;
 import com.snowberry.client.gui.PresetListScreen;
 import com.snowberry.client.gui.ResultListScreen;
 import com.snowberry.client.gui.SettingsScreen;
+import com.snowberry.client.gui.UnsavedChangesScreen;
 import com.snowberry.client.render.preview.PreviewFaceOverlay;
 import com.snowberry.client.search.Match;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -27,6 +31,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
@@ -183,12 +188,26 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 			context.takeScreenshot("snowberry_preset_search");
 
 			context.clickScreenButton("snowberry.button.new_preset");
+			context.waitForScreen(BlockPreviewScreen.class);
+			if (context.computeOnClient(SnowberryClientGameTest::countBlockIconButtons) == 0) {
+				throw new AssertionError("3D sidebar has no block icon button");
+			}
+			context.takeScreenshot("snowberry_preset_new_3d");
+			context.clickScreenButton("snowberry.button.classic_editor");
 			context.waitForScreen(PresetEditorScreen.class);
 			context.takeScreenshot("snowberry_preset_editor");
 
 			// Open the block picker, filter it, then return to the same working preset.
 			context.clickScreenButton("snowberry.button.pick");
 			context.waitForScreen(BlockPickerScreen.class);
+			if (context.computeOnClient(SnowberryClientGameTest::countBlockIconButtons) == 0) {
+				throw new AssertionError("Block picker has no icon tiles");
+			}
+			context.runOnClient(client -> {
+				if (BlockIconRenderer.iconFor(Identifier.fromNamespaceAndPath("minecraft", "gold_block")) == null) {
+					throw new AssertionError("Gold block has no inventory icon");
+				}
+			});
 			context.takeScreenshot("snowberry_block_picker");
 			context.getInput().typeChars("gold_block");
 			context.waitTicks(2);
@@ -240,6 +259,8 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 
 			// P2-3: pick a block from the world into a new preset.
 			context.clickScreenButton("snowberry.button.new_preset");
+			context.waitForScreen(BlockPreviewScreen.class);
+			context.clickScreenButton("snowberry.button.classic_editor");
 			context.waitForScreen(PresetEditorScreen.class);
 			context.clickScreenButton("snowberry.button.pick");
 			context.waitForScreen(BlockPickerScreen.class);
@@ -266,6 +287,8 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 
 			// P2-4: capture a small region from the world into another new preset.
 			context.clickScreenButton("snowberry.button.new_preset");
+			context.waitForScreen(BlockPreviewScreen.class);
+			context.clickScreenButton("snowberry.button.classic_editor");
 			context.waitForScreen(PresetEditorScreen.class);
 			context.clickScreenButton("snowberry.button.select_region");
 			context.waitForScreen(null);
@@ -334,16 +357,18 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 			context.waitFor(client -> !SnowberryClient.config.settings.showHud
 					&& !SnowberryClient.searchManager().renderData().showHud(), 20);
 
-			// The editor's 3D button previews the current working preset and returns to the editor.
+			// Preset Edit now opens the 3D editor first; the classic editor is reachable
+			// from inside 3D, and its 3D Preview button returns to the 3D view.
 			context.clickScreenButton("snowberry.button.edit");
+			context.waitForScreen(BlockPreviewScreen.class);
+			context.takeScreenshot("snowberry_preset_edit_3d");
+			context.clickScreenButton("snowberry.button.classic_editor");
 			context.waitForScreen(PresetEditorScreen.class);
 			context.clickScreenButton("snowberry.button.preview_3d");
 			context.waitForScreen(BlockPreviewScreen.class);
 			context.waitTicks(2);
 			context.takeScreenshot("snowberry_preset_model_preview");
 			context.clickScreenButton("snowberry.button.done");
-			context.waitForScreen(PresetEditorScreen.class);
-			context.clickScreenButton("snowberry.button.cancel");
 			context.waitForScreen(PresetListScreen.class);
 
 			// M0: real block models rendered in a picture-in-picture GUI target.
@@ -592,6 +617,14 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 			clickButtonStartingWith(context, "Mode: ");
 			context.waitTicks(1);
 			context.takeScreenshot("snowberry_model_preview_ground_grid");
+			movePreviewCursorToViewportCenter(context);
+			context.runOnClient(client -> {
+				PreviewFaceOverlay overlay = previewHoveredFace(client);
+				if (overlay == null || overlay.normalY() != 1) {
+					throw new AssertionError("Place mode did not highlight the hovered ground cell");
+				}
+			});
+			context.takeScreenshot("snowberry_model_preview_ground_overlay");
 			clickButtonStartingWith(context, "Block: ");
 			context.waitForScreen(BlockPickerScreen.class);
 			context.takeScreenshot("snowberry_block_picker_current_empty");
@@ -696,6 +729,62 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 			context.clickScreenButton("snowberry.button.cancel");
 			context.waitForScreen(PresetListScreen.class);
 
+			// Unsaved changes in the default 3D editor: Cancel keeps editing, Save persists.
+			int presetCountBeforePromptSave = context.computeOnClient(client -> SnowberryClient.config.presets.size());
+			context.clickScreenButton("snowberry.button.new_preset");
+			context.waitForScreen(BlockPreviewScreen.class);
+			clickButtonStartingWith(context, "Mode: ");
+			context.waitTicks(1);
+			rightClickPreviewViewportCenter(context);
+			context.waitFor(client -> previewSessionEntryCount(client) == 2, 20);
+			context.clickScreenButton("snowberry.button.done");
+			context.waitForScreen(UnsavedChangesScreen.class);
+			context.takeScreenshot("snowberry_unsaved_prompt_3d");
+			context.clickScreenButton("snowberry.button.cancel");
+			context.waitForScreen(BlockPreviewScreen.class);
+			if (context.computeOnClient(SnowberryClientGameTest::previewSessionEntryCount) != 2) {
+				throw new AssertionError("Cancelling the unsaved prompt lost 3D edits");
+			}
+			context.clickScreenButton("snowberry.button.done");
+			context.waitForScreen(UnsavedChangesScreen.class);
+			context.clickScreenButton("snowberry.button.save");
+			context.waitForScreen(PresetListScreen.class);
+			int presetCountAfterPromptSave = context.computeOnClient(client -> SnowberryClient.config.presets.size());
+			if (presetCountAfterPromptSave != presetCountBeforePromptSave + 1) {
+				throw new AssertionError("Saving from the 3D prompt did not create the preset");
+			}
+			context.runOnClient(client -> {
+				SnowberryConfig.Preset saved = SnowberryClient.config.presets.get(
+						SnowberryClient.config.presets.size() - 1);
+				if (saved.entries.size() != 2) {
+					throw new AssertionError("Saved 3D prompt preset has unexpected entries");
+				}
+			});
+
+			// Unsaved changes in the classic editor: Cancel returns to the editor, Discard drops it.
+			int presetCountBeforePromptDiscard = context.computeOnClient(client -> SnowberryClient.config.presets.size());
+			context.clickScreenButton("snowberry.button.new_preset");
+			context.waitForScreen(BlockPreviewScreen.class);
+			context.clickScreenButton("snowberry.button.classic_editor");
+			context.waitForScreen(PresetEditorScreen.class);
+			context.clickScreenButton("snowberry.button.add_entry");
+			context.waitFor(client -> editorSessionEntryCount(client) == 2, 20);
+			context.clickScreenButton("snowberry.button.cancel");
+			context.waitForScreen(UnsavedChangesScreen.class);
+			context.takeScreenshot("snowberry_unsaved_prompt_editor");
+			context.clickScreenButton("snowberry.button.cancel");
+			context.waitForScreen(PresetEditorScreen.class);
+			if (context.computeOnClient(SnowberryClientGameTest::editorSessionEntryCount) != 2) {
+				throw new AssertionError("Cancelling the unsaved prompt lost classic editor edits");
+			}
+			context.clickScreenButton("snowberry.button.cancel");
+			context.waitForScreen(UnsavedChangesScreen.class);
+			context.clickScreenButton("snowberry.button.discard");
+			context.waitForScreen(PresetListScreen.class);
+			if (context.computeOnClient(client -> SnowberryClient.config.presets.size()) != presetCountBeforePromptDiscard) {
+				throw new AssertionError("Discarding unsaved changes unexpectedly created a preset");
+			}
+
 			context.setScreen(() -> null);
 			context.waitForScreen(null);
 		}
@@ -779,6 +868,20 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 		});
 	}
 
+	private static int countBlockIconButtons(Minecraft client) {
+		Screen screen = client.gui.screen();
+		if (screen == null) {
+			return 0;
+		}
+		int count = 0;
+		for (GuiEventListener child : screen.children()) {
+			if (child instanceof BlockIconButton) {
+				count++;
+			}
+		}
+		return count;
+	}
+
 	private static float previewYaw(Minecraft client) {
 		Screen screen = client.gui.screen();
 		if (!(screen instanceof BlockPreviewScreen)) {
@@ -799,6 +902,42 @@ public class SnowberryClientGameTest implements FabricClientGameTest {
 			throw new AssertionError("Preview screen is not open");
 		}
 		return readPreviewInt(screen, "selectedEntryIndex");
+	}
+
+	private static int previewSessionEntryCount(Minecraft client) {
+		Screen screen = client.gui.screen();
+		if (!(screen instanceof BlockPreviewScreen)) {
+			throw new AssertionError("Preview screen is not open");
+		}
+		try {
+			Field field = BlockPreviewScreen.class.getDeclaredField("session");
+			field.setAccessible(true);
+			PresetEditSession session = (PresetEditSession) field.get(screen);
+			if (session == null) {
+				throw new AssertionError("Preview screen has no edit session");
+			}
+			return session.working().entries.size();
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError("Unable to read preview edit session", e);
+		}
+	}
+
+	private static int editorSessionEntryCount(Minecraft client) {
+		Screen screen = client.gui.screen();
+		if (!(screen instanceof PresetEditorScreen)) {
+			throw new AssertionError("Preset editor is not open");
+		}
+		try {
+			Field field = PresetEditorScreen.class.getDeclaredField("session");
+			field.setAccessible(true);
+			PresetEditSession session = (PresetEditSession) field.get(screen);
+			if (session == null) {
+				throw new AssertionError("Preset editor has no edit session");
+			}
+			return session.working().entries.size();
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError("Unable to read editor edit session", e);
+		}
 	}
 
 	private static float[] previewPan(Minecraft client) {

@@ -23,15 +23,17 @@ import net.minecraft.world.level.block.Block;
 import org.jspecify.annotations.Nullable;
 
 public final class BlockPickerScreen extends Screen {
-	private static final int ROW_HEIGHT = 22;
-	private static final int ROWS_START_Y = 54;
-	private static final int COLUMN_GAP = 6;
+	private static final int GRID_START_Y = 60;
+	private static final int TILE_WIDTH = 68;
+	private static final int TILE_HEIGHT = 44;
+	private static final int TILE_GAP = 6;
 
 	private final int presetIndex;
 	private final SnowberryConfig.Preset working;
 	private final int entryIndex;
 	private final int editorPage;
 	private final @Nullable PreviewTarget previewTarget;
+	private final @Nullable PresetEditSession session;
 	private final List<BlockChoice> allChoices = new ArrayList<>();
 	private final Map<Identifier, BlockChoice> choiceById = new HashMap<>();
 	private final List<BlockChoice> visibleChoices = new ArrayList<>();
@@ -68,6 +70,18 @@ public final class BlockPickerScreen extends Screen {
 		this.editorPage = editorPage;
 		this.entryIndex = entryIndex;
 		this.previewTarget = null;
+		this.session = null;
+		loadChoices();
+	}
+
+	public BlockPickerScreen(final PresetEditSession session, final int editorPage, final int entryIndex) {
+		super(Component.translatable("snowberry.picker.title"));
+		this.presetIndex = session.presetIndex();
+		this.working = session.working();
+		this.editorPage = editorPage;
+		this.entryIndex = entryIndex;
+		this.previewTarget = null;
+		this.session = session;
 		loadChoices();
 	}
 
@@ -78,6 +92,7 @@ public final class BlockPickerScreen extends Screen {
 		this.editorPage = 0;
 		this.entryIndex = -1;
 		this.previewTarget = previewTarget;
+		this.session = null;
 		loadChoices();
 	}
 
@@ -101,8 +116,10 @@ public final class BlockPickerScreen extends Screen {
 		contentLeft = (width - contentWidth) / 2;
 		visibleChoices.clear();
 		visibleChoices.addAll(buildVisibleChoices());
-		int rowsPerPage = Math.max(1, (height - ROWS_START_Y - 34) / ROW_HEIGHT);
-		int itemsPerPage = rowsPerPage * 2;
+		int columns = Math.max(3, Math.min(5, (contentWidth + TILE_GAP) / (TILE_WIDTH + TILE_GAP)));
+		int rowsPerPage = Math.max(1,
+				(height - GRID_START_Y - 32 + TILE_GAP) / (TILE_HEIGHT + TILE_GAP));
+		int itemsPerPage = columns * rowsPerPage;
 		pages = Math.max(1, (visibleChoices.size() + itemsPerPage - 1) / itemsPerPage);
 		page = Math.max(0, Math.min(page, pages - 1));
 
@@ -118,20 +135,28 @@ public final class BlockPickerScreen extends Screen {
 		});
 		addRenderableWidget(searchBox);
 
-		int columnWidth = (contentWidth - COLUMN_GAP) / 2;
+		int gridWidth = columns * TILE_WIDTH + (columns - 1) * TILE_GAP;
+		int gridLeft = contentLeft + (contentWidth - gridWidth) / 2;
+		Identifier currentBlock = currentBlockId();
 		for (int rowIndex = 0; rowIndex < rowsPerPage; rowIndex++) {
-			for (int column = 0; column < 2; column++) {
-				int itemIndex = page * itemsPerPage + rowIndex * 2 + column;
+			for (int column = 0; column < columns; column++) {
+				int itemIndex = page * itemsPerPage + rowIndex * columns + column;
 				if (itemIndex >= visibleChoices.size()) {
 					break;
 				}
 				BlockChoice choice = visibleChoices.get(itemIndex);
-				int x = contentLeft + column * (columnWidth + COLUMN_GAP);
-				int y = ROWS_START_Y + rowIndex * ROW_HEIGHT;
-				addRenderableWidget(Button.builder(Component.literal(choice.label()), button -> selectBlock(choice.id()))
-						.bounds(x, y, columnWidth, 18)
-						.tooltip(Component.literal(choice.id().toString()))
-						.build());
+				int x = gridLeft + column * (TILE_WIDTH + TILE_GAP);
+				int y = GRID_START_Y + rowIndex * (TILE_HEIGHT + TILE_GAP);
+				boolean selected = currentBlock != null && currentBlock.equals(choice.id());
+				addRenderableWidget(new BlockIconButton(
+						x, y, TILE_WIDTH, TILE_HEIGHT,
+						choice.id(),
+						Component.literal(choice.label()),
+						choice.name(),
+						Component.literal(choice.label() + "\n" + choice.id()),
+						button -> selectBlock(choice.id()),
+						true,
+						selected));
 			}
 		}
 
@@ -171,19 +196,35 @@ public final class BlockPickerScreen extends Screen {
 		graphics.centeredText(font, title, width / 2, 8, 0xFFFFFFFF);
 		Component pageText = Component.translatable("snowberry.screen.page", page + 1, pages);
 		graphics.text(font, pageText, width - font.width(pageText) - 8, 8, 0xFFAAAAAA);
-		graphics.text(font, Component.translatable("snowberry.picker.info", visibleChoices.size()), contentLeft, 41, 0xFFAAAAAA);
-		if (previewTarget != null) {
-			Identifier current = previewTarget.currentBlock();
-			if (current != null) {
-				Block currentBlock = BuiltInRegistries.BLOCK.getValue(current);
-				String name = currentBlock == null ? current.toString() : currentBlock.getName().getString();
-				Component currentText = Component.translatable("snowberry.picker.current", name);
-				graphics.text(font, currentText, width - font.width(currentText) - 8, 41, 0xFFAAAAAA);
-			}
+		graphics.text(font, Component.translatable("snowberry.picker.info", visibleChoices.size()), contentLeft, 45, 0xFFAAAAAA);
+		Identifier current = currentBlockId();
+		if (current != null) {
+			String name = blockName(current);
+			Component currentText = Component.translatable("snowberry.picker.current", name);
+			int textX = width - font.width(currentText) - 8;
+			BlockIconRenderer.draw(graphics, font, current, textX - 20, 41, 16, name);
+			graphics.text(font, currentText, textX, 45, 0xFFAAAAAA);
 		}
 		if (visibleChoices.isEmpty()) {
-			graphics.centeredText(font, Component.translatable("snowberry.picker.empty"), width / 2, 90, 0xFFCCCCCC);
+			graphics.centeredText(font, Component.translatable("snowberry.picker.empty"),
+					width / 2, (GRID_START_Y + height - 34) / 2, 0xFFCCCCCC);
 		}
+	}
+
+	private @Nullable Identifier currentBlockId() {
+		if (previewTarget != null) {
+			return previewTarget.currentBlock();
+		}
+		if (working != null && entryIndex >= 0 && entryIndex < working.entries.size()) {
+			SnowberryConfig.Entry entry = working.entries.get(entryIndex);
+			return entry == null || entry.block == null ? null : Identifier.tryParse(entry.block);
+		}
+		return null;
+	}
+
+	private static String blockName(final Identifier id) {
+		Block block = BuiltInRegistries.BLOCK.getValue(id);
+		return block == null ? id.toString() : block.getName().getString();
 	}
 
 	private List<BlockChoice> buildVisibleChoices() {
@@ -240,7 +281,11 @@ public final class BlockPickerScreen extends Screen {
 			return;
 		}
 		this.minecraft.gui.setScreen(null);
-		SnowberryClient.startBlockWorldPick(presetIndex, working, editorPage, entryIndex);
+		if (session != null) {
+			SnowberryClient.startBlockWorldPick(session, editorPage, entryIndex);
+		} else {
+			SnowberryClient.startBlockWorldPick(presetIndex, working, editorPage, entryIndex);
+		}
 	}
 
 	@Override
@@ -253,6 +298,10 @@ public final class BlockPickerScreen extends Screen {
 	}
 
 	private void returnToEditor() {
-		this.minecraft.gui.setScreen(new PresetEditorScreen(presetIndex, working, editorPage));
+		if (session != null) {
+			this.minecraft.gui.setScreen(new PresetEditorScreen(session, editorPage, null));
+		} else {
+			this.minecraft.gui.setScreen(new PresetEditorScreen(presetIndex, working, editorPage));
+		}
 	}
 }

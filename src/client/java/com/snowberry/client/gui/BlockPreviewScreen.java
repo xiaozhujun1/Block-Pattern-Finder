@@ -49,6 +49,7 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 
 	private final SnowberryConfig.Preset working;
 	private final @Nullable IntFunction<Screen> returnScreen;
+	private final @Nullable PresetEditSession session;
 
 	private List<PreviewBlock> blocks = List.of();
 	private Map<Integer, List<PreviewBlock>> blocksByLayer = Map.of();
@@ -145,12 +146,24 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 	public BlockPreviewScreen(
 			final SnowberryConfig.Preset working,
 			final @Nullable IntFunction<Screen> returnScreen) {
+		this(working, returnScreen, null);
+	}
+
+	public BlockPreviewScreen(final PresetEditSession session) {
+		this(session.working(), null, session);
+	}
+
+	private BlockPreviewScreen(
+			final SnowberryConfig.Preset working,
+			final @Nullable IntFunction<Screen> returnScreen,
+			final @Nullable PresetEditSession session) {
 		super(Component.translatable("snowberry.preview.title"));
 		this.working = working;
 		if (this.working.entries == null) {
 			this.working.entries = new ArrayList<>();
 		}
 		this.returnScreen = returnScreen;
+		this.session = session;
 		this.currentPlacementBlockId = defaultPlacementBlockId();
 		this.rebuildScene();
 		this.captureViewReference();
@@ -288,6 +301,11 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 	protected void init() {
 		contentWidth = Math.min(460, Math.max(240, width - 24));
 		contentLeft = (width - contentWidth) / 2;
+		if (session != null) {
+			addRenderableWidget(Button.builder(Component.translatable("snowberry.button.classic_editor"),
+							button -> openClassicEditor())
+					.bounds(contentLeft, 4, 100, 20).build());
+		}
 		panelX0 = contentLeft;
 		panelX1 = contentLeft + contentWidth;
 		panelY0 = 48;
@@ -305,8 +323,17 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		int buttonY = panelY0 + 4;
 		modeButton = addSidebarButton(modeButtonLabel(), buttonY, button -> toggleMouseMode());
 		buttonY += 21;
-		blockButton = addSidebarButton(blockButtonLabel(), buttonY, button -> openBlockPicker(),
-				Component.literal(currentPlacementBlockId));
+		BlockIconButton placementButton = new BlockIconButton(
+				sidebarX, buttonY, sidebarWidth, 18,
+				Identifier.tryParse(currentPlacementBlockId),
+				blockButtonLabel(),
+				currentPlacementBlockName(),
+				Component.literal(currentPlacementBlockName() + "\n" + currentPlacementBlockId),
+				button -> openBlockPicker(),
+				false,
+				false);
+		addRenderableWidget(placementButton);
+		blockButton = placementButton;
 		buttonY += 21;
 		replaceButton = addSidebarButton(Component.translatable("snowberry.button.replace"),
 				buttonY, button -> openReplacePicker());
@@ -409,6 +436,10 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 
 		super.extractRenderState(graphics);
 
+		if (this.minecraft.mouseHandler != null) {
+			mouseX = this.minecraft.mouseHandler.getScaledXPos(this.minecraft.getWindow());
+			mouseY = this.minecraft.mouseHandler.getScaledYPos(this.minecraft.getWindow());
+		}
 		hoveredFace = computeHoveredFace();
 		PreviewGroundGrid groundGrid = currentGroundGrid();
 		if (blocks.isEmpty() && groundGrid == null) {
@@ -591,14 +622,23 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 		if (mouseMode != MouseMode.PLACE || !isInsideViewport(mouseX, mouseY)) {
 			return null;
 		}
-		PickResult hit = pickBlock(rayAt(mouseX, mouseY));
-		if (hit == null) {
+		PreviewCamera.Ray ray = rayAt(mouseX, mouseY);
+		PickResult hit = pickBlock(ray);
+		if (hit != null) {
+			boolean placeable = !entryIndexByPos.containsKey(hit.targetPos().asLong());
+			return new PreviewFaceOverlay(
+					hit.block.x(), hit.block.y(), hit.block.z(),
+					hit.normalX(), hit.normalY(), hit.normalZ(), placeable);
+		}
+		BlockPos groundCell = pickGroundCell(ray);
+		if (groundCell == null) {
 			return null;
 		}
-		boolean placeable = !entryIndexByPos.containsKey(hit.targetPos().asLong());
+		boolean placeable = !entryIndexByPos.containsKey(groundCell.asLong());
+		// Render the ground cell overlay as the top face of the cell below it.
 		return new PreviewFaceOverlay(
-				hit.block.x(), hit.block.y(), hit.block.z(),
-				hit.normalX(), hit.normalY(), hit.normalZ(), placeable);
+				groundCell.getX(), groundCell.getY() - 1, groundCell.getZ(),
+				0, 1, 0, placeable);
 	}
 
 	private void panView(final double dx, final double dy) {
@@ -693,6 +733,11 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 	}
 
 	private @Nullable BlockPos pickGround(final PreviewCamera.Ray ray) {
+		BlockPos target = pickGroundCell(ray);
+		return target != null && !entryIndexByPos.containsKey(target.asLong()) ? target : null;
+	}
+
+	private @Nullable BlockPos pickGroundCell(final PreviewCamera.Ray ray) {
 		PreviewGroundGrid grid = currentGroundGrid();
 		if (grid == null) {
 			return null;
@@ -712,8 +757,7 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 				|| cellZ < grid.minZ() || cellZ >= grid.maxZ()) {
 			return null;
 		}
-		BlockPos target = new BlockPos(cellX, grid.y(), cellZ);
-		return entryIndexByPos.containsKey(target.asLong()) ? null : target;
+		return new BlockPos(cellX, grid.y(), cellZ);
 	}
 
 	private static @Nullable PickResult intersect(final Vec3 origin, final Vec3 direction, final PreviewBlock block) {
@@ -918,8 +962,28 @@ public final class BlockPreviewScreen extends Screen implements BlockPickerScree
 	@Override
 	public void onClose() {
 		int selection = hasSelection() ? selectedEntryIndex : -1;
+		if (session != null) {
+			if (session.hasUnsavedChanges()) {
+				this.minecraft.gui.setScreen(new UnsavedChangesScreen(
+						this,
+						session::saveChanges,
+						error -> this.minecraft.gui.setScreen(
+								new PresetEditorScreen(session, 0, error, selection))));
+			} else {
+				this.minecraft.gui.setScreen(new PresetListScreen());
+			}
+			return;
+		}
 		Screen next = returnScreen == null ? null : returnScreen.apply(selection);
 		this.minecraft.gui.setScreen(next);
+	}
+
+	private void openClassicEditor() {
+		if (session == null) {
+			return;
+		}
+		int selection = hasSelection() ? selectedEntryIndex : -1;
+		this.minecraft.gui.setScreen(new PresetEditorScreen(session, 0, null, selection));
 	}
 
 	private void cycleLayer() {

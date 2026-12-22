@@ -7,6 +7,7 @@ import com.snowberry.client.SnowberryClient;
 import com.snowberry.client.config.ConfigManager;
 import com.snowberry.client.config.SnowberryConfig;
 import com.snowberry.client.gui.PresetEditorScreen;
+import com.snowberry.client.gui.PresetEditSession;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -31,6 +32,7 @@ public final class WorldPickManager {
 	private SnowberryConfig.Preset working;
 	private int editorPage;
 	private int entryIndex;
+	private PresetEditSession session;
 	private BlockPos firstCorner;
 	private Component notice;
 	private int noticeTicks;
@@ -49,19 +51,34 @@ public final class WorldPickManager {
 	}
 
 	public void startBlockPick(int presetIndex, SnowberryConfig.Preset working, int editorPage, int entryIndex) {
-		start(Mode.BLOCK, presetIndex, working, editorPage, entryIndex);
+		start(Mode.BLOCK, presetIndex, working, editorPage, entryIndex, null);
 	}
 
 	public void startRegionPick(int presetIndex, SnowberryConfig.Preset working, int editorPage) {
-		start(Mode.REGION, presetIndex, working, editorPage, -1);
+		start(Mode.REGION, presetIndex, working, editorPage, -1, null);
 	}
 
-	private void start(Mode mode, int presetIndex, SnowberryConfig.Preset working, int editorPage, int entryIndex) {
+	public void startBlockPick(PresetEditSession session, int editorPage, int entryIndex) {
+		start(Mode.BLOCK, session.presetIndex(), session.working(), editorPage, entryIndex, session);
+	}
+
+	public void startRegionPick(PresetEditSession session, int editorPage) {
+		start(Mode.REGION, session.presetIndex(), session.working(), editorPage, -1, session);
+	}
+
+	private void start(
+			Mode mode,
+			int presetIndex,
+			SnowberryConfig.Preset working,
+			int editorPage,
+			int entryIndex,
+			PresetEditSession session) {
 		this.mode = mode;
 		this.presetIndex = presetIndex;
 		this.working = working;
 		this.editorPage = editorPage;
 		this.entryIndex = entryIndex;
+		this.session = session;
 		this.firstCorner = null;
 		this.notice = null;
 		this.noticeTicks = 0;
@@ -200,16 +217,22 @@ public final class WorldPickManager {
 		int presetIndex = this.presetIndex;
 		SnowberryConfig.Preset working = this.working;
 		int editorPage = this.editorPage;
+		PresetEditSession session = this.session;
 		clear();
 		if (client.player != null) {
 			client.player.sendOverlayMessage(Component.empty());
 		}
-		client.gui.setScreen(new PresetEditorScreen(presetIndex, working, editorPage, error));
+		if (session != null) {
+			client.gui.setScreen(new PresetEditorScreen(session, editorPage, error));
+		} else {
+			client.gui.setScreen(new PresetEditorScreen(presetIndex, working, editorPage, error));
+		}
 	}
 
 	private void clear() {
 		mode = null;
 		working = null;
+		session = null;
 		firstCorner = null;
 		notice = null;
 		noticeTicks = 0;

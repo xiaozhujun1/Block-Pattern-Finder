@@ -1,5 +1,8 @@
 # M3: 3D 编辑器交互优化
 
+> M4 已把 3D 设为默认入口、加入 Classic Editor 按钮、未保存提示和地面格子覆盖层；本文件
+> 保留 M3 记录，当前入口和截图见 [M4-editor-default-and-unsaved.md](M4-editor-default-and-unsaved.md)。
+
 基于 [M2 的选择与编辑实现](M2-preview-editing.md)。
 
 ## 本轮完成内容
